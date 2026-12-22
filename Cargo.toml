@@ -1,0 +1,111 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+secret-types = { path = "crates/secret-types" }
+secret-db = { path = "crates/secret-db" }
+secret-settings = { path = "crates/secret-settings" }
+secret-auth = { path = "crates/secret-auth" }
+secret-api = { path = "crates/secret-api" }
+
+secret-vault = { path = "crates/secret-vault" }
+secret-models = { path = "crates/secret-models" }
+secret-scheduler = { path = "crates/secret-scheduler" }
+secret-push = { path = "crates/secret-push" }
+secret-web = { path = "crates/secret-web" }
+secret-files = { path = "crates/secret-files" }
+secret-exec = { path = "crates/secret-exec" }
+secret-mcp = { path = "crates/secret-mcp" }
+secret-backup = { path = "crates/secret-backup" }
+secret-memory = { path = "crates/secret-memory" }
+secret-tools = { path = "crates/secret-tools" }
+secret-core = { path = "crates/secret-core" }
+
+anyhow = "1"
+axum = { version = "0.8", features = ["macros"] }
+time = { version = "0.3", features = ["serde-well-known"] }
+age = { version = "0.13", default-features = false }
+argon2 = "0.6"
+base64 = "0.22"
+calamine = "0.40"
+chacha20poly1305 = "0.11"
+clap = { version = "4", features = ["derive", "env"] }
+croner = { version = "5", features = ["jiff"] }
+ego-tree = "0.11"
+flate2 = "1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["server-graceful", "tokio"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+getrandom = "0.4"
+jsonschema = { version = "0.67", default-features = false }
+hmac = "0.13"
+jiff = "1"
+lopdf = { version = "0.48", default-features = false }
+lru = "0.19"
+mail-parser = { version = "1", features = ["full_encoding"] }
+mime_guess = "2"
+pdf-extract = "0.12"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+quick-xml = "0.43"
+ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream"] }
+# Without the "server" part, except in tests.
+rmcp = { version = "3.16", default-features = false, features = ["client", "base64", "transport-async-rw", "transport-streamable-http-client-reqwest", "auth"] }
+rpassword = "7"
+rustix = { version = "1", features = ["process"] }
+scraper = { version = "0.29", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "uuid", "time", "json"] }
+p256 = { version = "0.14", features = ["ecdsa", "pem", "pkcs8"] }
+sha2 = "0.11"
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+tar = { version = "0.4", default-features = false }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time", "process", "fs", "io-util"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs", "timeout", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+utoipa = { version = "6", features = ["axum_extras", "time", "uuid"] }
+utoipa-axum = "0.3"
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+webauthn-rs = { version = "0.6", default-features = false, features = ["conditional-ui"] }
+webauthn-authenticator-rs = { version = "0.6", default-features = false, features = ["softpasskey"] }
+zeroize = "1"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+# Without this, tests that unpack large archives are very slow.
+[profile.dev.package]
+adler2.opt-level = 3
+crc32fast.opt-level = 3
+flate2.opt-level = 3
+miniz_oxide.opt-level = 3
+pbkdf2.opt-level = 3
+salsa20.opt-level = 3
+scrypt.opt-level = 3
+simd-adler32.opt-level = 3
+zip.opt-level = 3
+zlib-rs.opt-level = 3
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = "warn"
+
+# Full debug information made the build folder grow to 80 GB. This still
+# gives file names and lines in backtraces.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

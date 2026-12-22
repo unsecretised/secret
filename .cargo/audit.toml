@@ -1,0 +1,15 @@
+[advisories]
+ignore = [
+    # chrono is unmaintained. It is only an unused optional dependency of
+    # serde_with, so it is in Cargo.lock but never compiled: check with
+    # `cargo tree -i chrono --target all -e all`, which prints nothing.
+    "RUSTSEC-2026-0543",
+    # ttf-parser is unmaintained, with no known hole. It reads fonts for
+    # pdf-extract, which only runs in the separate, limited process for
+    # documents. Look again when pdf-extract has a new release.
+    "RUSTSEC-2026-0192",
+    # basic-toml is unmaintained, with no known hole. It only runs while age is
+    # compiled, on a file of age's own: check with `cargo tree -i basic-toml`,
+    # where all ways to it go through a proc-macro.
+    "RUSTSEC-2026-0374",
+]

@@ -1,0 +1,24 @@
+[package]
+name = "secret-db"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Temporary databases for integration tests.
+test-support = []
+
+[dependencies]
+secret-types.workspace = true
+time.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+secret-db = { path = ".", features = ["test-support"] }
