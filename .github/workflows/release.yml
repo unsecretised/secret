@@ -1,0 +1,20 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - name: The tag is the version
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - run: scripts/release.sh
+      - run: gh release create "$GITHUB_REF_NAME" target/release-files/secret-* --draft --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
