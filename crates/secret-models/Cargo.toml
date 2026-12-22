@@ -1,0 +1,38 @@
+[package]
+name = "secret-models"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# A pretend OpenAI-style server for tests.
+test-support = ["dep:axum", "dep:futures-util"]
+
+[dependencies]
+secret-exec.workspace = true
+secret-types.workspace = true
+secret-db.workspace = true
+secret-settings.workspace = true
+secret-vault.workspace = true
+axum = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+secret-models = { path = ".", features = ["test-support"] }
+secret-db = { workspace = true, features = ["test-support"] }
+
+[[example]]
+name = "mock_server"
+required-features = ["test-support"]
