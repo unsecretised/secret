@@ -1,0 +1,39 @@
+[package]
+name = "secret-tools"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+secret-types.workspace = true
+secret-web.workspace = true
+reqwest.workspace = true
+secret-db.workspace = true
+secret-exec.workspace = true
+secret-files.workspace = true
+secret-mcp.workspace = true
+secret-memory.workspace = true
+secret-models.workspace = true
+secret-settings.workspace = true
+secret-vault.workspace = true
+argon2.workspace = true
+base64.workspace = true
+futures-util.workspace = true
+croner.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
+jiff.workspace = true
+jsonschema.workspace = true
+mail-parser.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
