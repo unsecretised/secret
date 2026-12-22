@@ -1,0 +1,71 @@
+:root {
+  color-scheme: light dark;
+  --text: light-dark(#1c1c1a, #ececea);
+  --muted: light-dark(#5f5f5a, #a3a39d);
+  --page: light-dark(#f7f7f5, #191918);
+  --field: light-dark(#fff, #242422);
+  --line: light-dark(#8c8c86, #75756f);
+  --accent: light-dark(#1f5c4d, #8fd0bd);
+  --on-accent: light-dark(#fff, #10231d);
+  --error: light-dark(#a3261b, #ff9d92);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+main { max-width: 26rem; margin: 0 auto; padding: max(2rem, 10vh) 1.25rem 3rem; }
+h1 { margin: 0 0 .5rem; font-size: 1.5rem; line-height: 1.25; }
+h2 { margin: 1.5rem 0 .25rem; font-size: 1.0625rem; }
+p { margin: 0 0 1rem; }
+label { display: block; margin: 1.25rem 0 .25rem; font-weight: 600; }
+.optional { font-weight: 400; color: var(--muted); }
+.help { margin: .25rem 0 0; font-size: .875rem; color: var(--muted); }
+input {
+  width: 100%;
+  padding: .625rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: .375rem;
+  background: var(--field);
+  color: inherit;
+  font: inherit;
+}
+#code, pre { font-family: ui-monospace, monospace; }
+button {
+  min-height: 2.75rem;
+  margin-top: 1.5rem;
+  padding: .5rem 1.25rem;
+  border: 0;
+  border-radius: .375rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:disabled { opacity: .6; cursor: default; }
+button.link {
+  margin: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 400;
+  text-align: left;
+  text-decoration: underline;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+pre {
+  margin: 0;
+  padding: .75rem 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: .375rem;
+  background: var(--field);
+}
+#copy { margin-top: .75rem; }
+#message { margin-top: 1.25rem; }
+.error { color: var(--error); }
+#switch { margin-top: 1.5rem; }
