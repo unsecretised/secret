@@ -1,0 +1,32 @@
+[package]
+name = "secret-auth"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# A software passkey for integration tests.
+test-support = ["dep:webauthn-authenticator-rs"]
+
+[dependencies]
+secret-types.workspace = true
+secret-db.workspace = true
+secret-settings.workspace = true
+getrandom.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+webauthn-rs.workspace = true
+webauthn-authenticator-rs = { workspace = true, optional = true }
+
+[dev-dependencies]
+secret-auth = { path = ".", features = ["test-support"] }
+secret-db = { workspace = true, features = ["test-support"] }
+tokio.workspace = true
