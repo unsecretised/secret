@@ -1,0 +1,26 @@
+[package]
+name = "secret-memory"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+secret-types.workspace = true
+secret-db.workspace = true
+secret-settings.workspace = true
+secret-models.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+secret-db = { workspace = true, features = ["test-support"] }
+secret-models = { workspace = true, features = ["test-support"] }
+secret-vault.workspace = true
+tokio.workspace = true

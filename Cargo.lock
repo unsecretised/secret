@@ -2528,6 +2528,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "secret-memory"
+version = "0.1.0"
+dependencies = [
+ "secret-db",
+ "secret-models",
+ "secret-settings",
+ "secret-types",
+ "secret-vault",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "secret-models"
 version = "0.1.0"
 dependencies = [
