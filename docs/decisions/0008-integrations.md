@@ -17,6 +17,8 @@ Date: 2026-12-22
 | Claude Code needs the right to run code on this Mac (`host.execute`) and asks every time | Its makers say that its sandbox is no security boundary. This is admin only unless granted, as decided |
 | It runs with `--restricted`, its sandbox on, no way around it, the home folder and Secret's data unreadable, and a list of hosts | A mistake or a trick in what it reads stays in its own folder |
 | It cannot use the chat's tools | What it builds must not act for the user |
+| Calendars are read and changed through macOS's EventKit, with a fixed script, only for people whose code runs on this Mac | It covers every account in the Calendar app without a sign-in of its own. They belong to the Mac's owner |
+| A change of an event names its title and start besides its id, and all must still match | The approval shows which event it is, and nothing else can be changed |
 | A change to the tunnel replaces text in the version that was read, and only rules can change | What is approved is exactly what happens |
 | The tunnel is changed in a task of its own | Stopping the chat cannot leave it half done |
 | Programs are looked at when Secret starts, every hour, and with `GET /v1/integrations`. Tools of those that do not work are not offered | The assistant does not try what cannot work, and the reason is in the log and in `secret doctor` |

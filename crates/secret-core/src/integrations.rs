@@ -5,7 +5,8 @@ use secret_db::mcp::McpServer;
 use secret_db::{DbError, audit, begin};
 use secret_settings::SettingsService;
 use secret_tools::{
-    NewMcpServer, Place, Programs, ToolError, Tunnel, claude_code, programs, tangled, tunnel,
+    NewMcpServer, Place, Programs, ToolError, Tunnel, calendar, claude_code, programs, tangled,
+    tunnel,
 };
 use secret_types::{Actor, Permission};
 use serde_json::{Value, json};
@@ -145,6 +146,11 @@ impl Engine {
             None,
             or(why, "uses the Claude account of this machine"),
         );
+        let why = match on_host {
+            true => calendar::problem(programs).await,
+            false => Some(not_here.into()),
+        };
+        add("calendar", None, or(why, "uses the calendars of this Mac"));
         let admin = on_host && actor.can(Permission::SystemConfigure);
         let why = match admin {
             true => programs.why_off(tunnel::PROGRAM),

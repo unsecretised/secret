@@ -47,6 +47,16 @@ const LAUNCHCTL: &str = r#"#!/bin/sh
 echo "launchctl $@" >> "$(dirname "$0")/log"
 "#;
 
+/// Has one event, and otherwise repeats what it was asked.
+const CALENDAR: &str = r#"#!/usr/bin/python3
+import json, os, sys
+if os.path.exists(os.path.dirname(sys.argv[0]) + "/denied"): print('{"status": 2}'); sys.exit()
+asked = json.load(sys.stdin)
+event = {"id": "e1", "title": "Dentist", "starts": 1798133400, "ends": 1798137000, "notes": json.dumps(asked)}
+print(json.dumps({"status": 3, "event": event, "events": [event], "more": 2,
+    "calendars": [{"id": "c1", "name": "Home"}]}))
+"#;
+
 const CONFIG: &str = "tunnel: abc\ncredentials-file: /x.json\n\ningress:\n  - hostname: a.example.com\n    service: http://localhost:1\n  - service: http_status:404\n";
 
 impl World {
@@ -228,6 +238,72 @@ async fn claude_code_works_in_a_folder_of_its_own() {
             .await
             .contains("There is no tool named")
     );
+}
+
+#[tokio::test]
+async fn calendars_are_read_freely_and_changed_after_asking() {
+    let w = World::new(&["caller"], Some(4)).await;
+    w.program("osascript", CALENDAR).await;
+    let set = w.settings.set(
+        &w.ann,
+        &Target::SYSTEM,
+        "general.time_zone",
+        Some(json!("Europe/Berlin")),
+        true,
+    );
+    set.await.unwrap();
+    let read = |arguments: Value| call("read_calendar", arguments);
+    let day = json!({ "from": "2026-12-24", "to": "2026-12-24" });
+    let said = w.result(&w.ann, &read(day.clone())).await;
+    for part in [
+        "Home",
+        "Dentist",
+        "2026-12-24T18:30+01:00",
+        "2 later ones",
+        r#"\"from\": 1798066800"#,
+        r#"\"to\": 1798153200"#,
+    ] {
+        assert!(said.contains(part), "{part} is not in {said}");
+    }
+    let backwards = json!({ "from": "2026-12-24", "to": "2026-12-01" });
+    let said = w.result(&w.ann, &read(backwards)).await;
+    assert!(said.contains("to must be after from"), "{said}");
+
+    let event = json!({ "id": "e1", "title": "Dentist", "starts": "2026-12-24T18:30+01:00" });
+    let change = json!({ "action": "update", "event": event, "starts": "2026-12-25T09:00" });
+    let said = w.approved("change_calendar", change).await;
+    assert!(
+        said.contains("It is now:") && said.contains(r#"\"starts\": 1798185600"#),
+        "{said}"
+    );
+    for (bad, why) in [
+        (json!({ "action": "create", "title": "x" }), "needs starts"),
+        (json!({ "action": "delete" }), "needs event"),
+        (
+            json!({ "action": "update", "event": event }),
+            "needs something",
+        ),
+        (
+            json!({ "action": "delete", "event": event, "notes": "x" }),
+            "does not take notes",
+        ),
+    ] {
+        let said = w.approved("change_calendar", bad).await;
+        assert!(said.contains(why), "{said}");
+    }
+    assert!(w.integration(&w.ann, "calendar").await.0);
+
+    // They belong to the owner of this machine.
+    let said = w.result(&w.bob, &read(day.clone())).await;
+    assert!(said.contains("There is no tool named"), "{said}");
+    assert!(!w.integration(&w.bob, "calendar").await.0);
+
+    // The assistant hears why it does not work, and so does the user.
+    w.program("denied", "").await;
+    let said = w.result(&w.ann, &read(day)).await;
+    assert!(said.contains("System Settings"), "{said}");
+    let (available, _, why) = w.integration(&w.ann, "calendar").await;
+    assert!(!available && why.contains("System Settings"), "{why}");
 }
 
 /// Says that all is well unless `config` has the word "down" in it.

@@ -4,6 +4,7 @@
 mod artifacts;
 pub mod ask;
 pub mod browser;
+pub mod calendar;
 mod chat;
 pub mod claude_code;
 mod commands;
@@ -323,6 +324,7 @@ impl Toolbox {
             tangled::tools(),
             claude_code::tools(),
             tunnel::tools(),
+            calendar::tools(),
         ];
         let files = Files::new(pool.clone(), settings.clone(), &data);
         let programs = Programs::new(&data);
@@ -423,6 +425,9 @@ impl Toolbox {
             name if tangled::NAMES.contains(&name) => self.0.programs.works(tangled::PROGRAM),
             name if tunnel::NAMES.contains(&name) => {
                 tunnel::may_use(ctx) && self.0.programs.works(tunnel::PROGRAM)
+            }
+            name if calendar::NAMES.contains(&name) => {
+                ctx.place == Place::Host && self.0.programs.works(calendar::PROGRAM)
             }
             claude_code::NAME => {
                 ctx.place == Place::Host && self.0.programs.works(claude_code::PROGRAM)
