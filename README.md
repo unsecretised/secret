@@ -6,12 +6,17 @@ A self-hosted AI agent harness. The design is in [docs/proposal.md](docs/proposa
 
 ## Set up
 
-Needs macOS, Rust, and a local PostgreSQL with pgvector.
+Needs macOS. With Homebrew, which also installs PostgreSQL and pgvector:
 
 ```sh
-cargo build --release
-target/release/secret onboard
+brew tap unsecretised/secret https://github.com/unsecretised/secret
+brew trust --formula unsecretised/secret/secret
+brew install unsecretised/secret/secret
+brew services start postgresql@19
+secret onboard
 ```
+
+[docs/setup.md](docs/setup.md) explains each step, building from source, using your own domain, updating, and what to do if something is wrong.
 
 Onboarding creates the database, sets the address and passkey domain, connects a model server, prepares the sandbox, shows which extras are ready, takes the key for push notifications, can install the background service, and prints a link for creating the admin account. You can stop it and run it again at any time.
 
@@ -278,7 +283,15 @@ scripts/release.sh                                    # builds target/release-fi
 secret update <the .tar.gz>
 ```
 
-This makes a backup if they are set up, replaces the program, updates the database, and starts the background service again. If the new version does not start within a minute, the old one and its database are put back.
+If you installed with Homebrew, [update with it](docs/setup.md#updating) instead.
+
+`secret update` makes a backup if they are set up, replaces the program, updates the database, and starts the background service again. If the new version does not start within a minute, the old one and its database are put back.
+
+**Making a release:** set the version in `Cargo.toml`, commit, and push a tag such as `v0.2.0`. GitHub builds it as a draft release. Then put the tag's address and hash in `Formula/secret.rb`, so that Homebrew offers it:
+
+```sh
+curl -sL https://github.com/unsecretised/secret/archive/refs/tags/v0.2.0.tar.gz | shasum -a 256
+```
 
 ## Settings
 

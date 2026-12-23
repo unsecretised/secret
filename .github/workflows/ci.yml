@@ -1,6 +1,7 @@
 name: CI
 on:
   push:
+    branches: ["**"] # not tags, whose commits were checked already
   pull_request:
 
 permissions:
@@ -11,7 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:19
+        # Postgres with pgvector, which every test database needs.
+        image: pgvector/pgvector:pg19
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
@@ -20,10 +22,11 @@ jobs:
     env:
       SECRET_TEST_ADMIN_URL: postgres://postgres@localhost/postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
-      # Backups need the programs of the same version as the server.
+      # Backups need the programs of the same version as the server, the
+      # assistant's Python needs venv, and signing in to Tangled needs lsof.
       - run: |
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y postgresql-client-19
+          sudo apt-get install -y postgresql-client-19 python3-venv lsof
       - run: scripts/ci.sh

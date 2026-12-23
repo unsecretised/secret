@@ -1002,6 +1002,12 @@ impl Onboarding {
                 Style::new().fg(color),
             ));
         }
+        // On a small screen, what just happened matters more than the top.
+        let all = Paragraph::new(text.clone()).wrap(Wrap { trim: false });
+        let hidden = match self.notice {
+            Some(_) => (all.line_count(body.width) as u16).saturating_sub(body.height),
+            None => 0,
+        };
         // Lines above the focused field may wrap, so measure them.
         if let Some((line, column)) = cursor {
             let above = Paragraph::new(text[..line].to_vec()).wrap(Wrap { trim: false });
@@ -1009,11 +1015,11 @@ impl Onboarding {
                 + above.line_count(body.width) as u16
                 + (column / usize::from(body.width.max(1))) as u16;
             let x = body.x + (column % usize::from(body.width.max(1))) as u16;
-            if y < body.bottom() && !busy {
-                frame.set_cursor_position(Position::new(x, y));
+            if y >= body.y + hidden && y - hidden < body.bottom() && !busy {
+                frame.set_cursor_position(Position::new(x, y - hidden));
             }
         }
-        frame.render_widget(Paragraph::new(text).wrap(Wrap { trim: false }), body);
+        frame.render_widget(all.scroll((hidden, 0)), body);
 
         let keys = match (busy, self.step) {
             (true, _) => "Working…",

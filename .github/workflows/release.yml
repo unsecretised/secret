@@ -8,9 +8,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal
       - name: The tag is the version
         run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
