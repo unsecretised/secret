@@ -1,12 +1,12 @@
 //! What people do with MCP servers themselves, outside of any chat.
 
+use secret_db::begin;
 use secret_db::mcp::{self as store, McpServer};
-use secret_db::{DbError, audit, begin};
 use secret_mcp::{Part, PromptInfo, ResourceInfo};
 use secret_settings::keys;
 use secret_tools::NewMcpServer;
 use secret_types::Actor;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::approvals::explain;
 use crate::engine::Engine;
@@ -38,12 +38,8 @@ impl Engine {
 
     pub async fn delete_mcp_server(&self, actor: &Actor, name: &str) -> Result<()> {
         let server = self.mcp_server(actor, name).await?;
-        let mut tx = begin(&self.0.pool, actor).await?;
-        store::delete(&mut tx, server.id).await?;
-        audit::record(&mut tx, actor, "mcp.delete", name, json!({})).await?;
-        tx.commit().await.map_err(DbError::from)?;
-        self.tools().mcp().forget(server.id);
-        Ok(())
+        let deleted = self.tools().mcp().delete(&self.0.pool, actor, &server);
+        deleted.await.map_err(explain)
     }
 
     /// Connects now. If that fails, the server says why.

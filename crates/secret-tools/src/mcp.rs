@@ -38,6 +38,7 @@ const FOUND: usize = 8;
 const MAX_LOADED: usize = 40;
 
 pub const SEARCH: &str = "search_tools";
+const SAVE: &str = "save_mcp_server";
 /// Only offered to chats that have a server.
 pub const FOR_SERVERS: [&str; 3] = ["list_mcp_resources", "read_mcp_resource", "use_mcp_prompt"];
 
@@ -373,6 +374,20 @@ impl McpServers {
         tx.commit().await.map_err(DbError::from)?;
         self.forget(id);
         Ok(saved)
+    }
+
+    pub async fn delete(
+        &self,
+        pool: &PgPool,
+        actor: &Actor,
+        server: &McpServer,
+    ) -> Result<(), ToolError> {
+        let mut tx = begin(pool, actor).await?;
+        store::delete(&mut tx, server.id).await?;
+        audit::record(&mut tx, actor, "mcp.delete", &server.name, json!({})).await?;
+        tx.commit().await.map_err(DbError::from)?;
+        self.forget(server.id);
+        Ok(())
     }
 
     /// Disconnects a server, which was changed or deleted.
@@ -823,7 +838,64 @@ pub(crate) fn tools() -> Vec<Tool> {
             asks,
             |ctx, args| Box::pin(prompt(ctx, args)),
         ),
+        tool(
+            "list_mcp_servers",
+            "List the MCP servers that are set up, also those turned off or not working, with their tools and errors.",
+            json!({}),
+            &[],
+            Check::free,
+            |ctx, args| Box::pin(servers(ctx, args)),
+        ),
+        tool(
+            SAVE,
+            "Add an MCP server to get more tools, or change one, only when the user asks for it. What you leave out stays as it is. It is connected right away, and its tools can then be used. Use only keys the user gave you for this server, and put them in headers or env, never in command or url. If one is missing, ask for it, or tell the user to enter it in the app.",
+            json!({
+                "name": { "type": "string", "minLength": 1, "maxLength": 24, "description": "Lowercase letters, digits, and hyphens." },
+                "command": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "Starts a local server that speaks over its input and output, such as `npx -y <package>`. Give this or url for a new one." },
+                "url": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "The address of a remote server with streamable HTTP." },
+                "headers": { "type": "object", "additionalProperties": { "type": ["string", "null"] }, "description": "For a url: HTTP headers to send, such as {\"Authorization\": \"Bearer <token>\"}. Others already set are kept; null removes one." },
+                "env": { "type": "object", "additionalProperties": { "type": ["string", "null"] }, "description": "For a command: environment variables, such as API keys. Others already set are kept; null removes one." },
+                "enabled": { "type": "boolean" },
+                "use_without_asking": { "type": "boolean", "description": "Let its tools be used without the user's approval. Only if the user wants exactly that." },
+                "everywhere": { "type": "boolean", "description": "Offer it in all profiles, not only this one." },
+            }),
+            &["name"],
+            check_save,
+            |ctx, args| Box::pin(save(ctx, args)),
+        ),
+        tool(
+            "delete_mcp_server",
+            "Delete an MCP server with its keys and sign-in, only when the user asks for it. To pause one, save it with enabled false.",
+            json!({ "server": server }),
+            &["server"],
+            |ctx, args| Check {
+                default: Policy::Ask,
+                reason: "This deletes an MCP server with its keys and sign-in.".into(),
+                ..Check::free(ctx, args)
+            },
+            |ctx, args| Box::pin(delete(ctx, args)),
+        ),
     ]
+}
+
+/// A person confirms this every time, and no policy can change that: it can
+/// start programs, send data elsewhere, and lift the need to ask.
+fn check_save(ctx: &ToolContext, args: &Value) -> Check {
+    let mut reason = String::from("This adds or changes an MCP server.");
+    if args["command"].is_string() {
+        reason.push_str(match ctx.place {
+            Place::Host => " Its command runs on this machine, outside the sandbox.",
+            Place::Sandbox => " Its command runs in your sandbox.",
+        });
+    }
+    if args["use_without_asking"] == json!(true) {
+        reason.push_str(" Its tools could then be used without asking you.");
+    }
+    Check {
+        default: Policy::Ask,
+        always_ask: true,
+        reason,
+    }
 }
 
 fn asks(ctx: &ToolContext, args: &Value) -> Check {
@@ -886,6 +958,188 @@ async fn search(ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
     ))
 }
 
+/// All servers but those of other profiles, which are private to them.
+async fn manageable(ctx: &ToolContext) -> Result<Vec<McpServer>, DbError> {
+    let user_id = ctx.actor.user_id.expect("chats belong to users");
+    let mut tx = begin(&ctx.pool, &ctx.actor).await?;
+    let mut all = store::list(&mut tx, user_id).await?;
+    all.retain(|s| s.profile_id.is_none() || s.profile_id == ctx.profile_id);
+    Ok(all)
+}
+
+async fn servers(ctx: &ToolContext, _: Value) -> Result<String, ToolError> {
+    let offered = visible(ctx).await?;
+    let lines = manageable(ctx).await?.into_iter().map(|s| {
+        let tools: Vec<String> = known_tools(&s).into_iter().map(|t| t.tool).collect();
+        json!({
+            "name": s.name, "command": s.command, "url": s.url, "enabled": s.enabled,
+            "offered_in_this_chat": offered.iter().any(|o| o.id == s.id),
+            "everywhere": s.profile_id.is_none(),
+            "use_without_asking": s.policy == Policy::Allow.as_str(),
+            // Never their values.
+            "keys": ctx.tools.mcp().secret_names(&s),
+            "signed_in": s.sign_in.is_some(), "tools": tools, "error": s.error,
+        })
+        .to_string()
+    });
+    let lines: Vec<String> = lines.collect();
+    Ok(match lines.is_empty() {
+        true => "There are no MCP servers yet.".into(),
+        false => lines.join("\n"),
+    })
+}
+
+/// The arguments of a call as they may be logged: without the values of keys.
+pub fn without_keys(tool: &str, arguments: &str) -> String {
+    if tool != SAVE {
+        return arguments.into();
+    }
+    let Ok(mut value) = serde_json::from_str::<Value>(arguments) else {
+        return "[not valid JSON]".into();
+    };
+    for field in ["headers", "env"] {
+        if let Some(keys) = value.get_mut(field).and_then(Value::as_object_mut) {
+            for key in keys.values_mut().filter(|k| !k.is_null()) {
+                *key = json!("[hidden]");
+            }
+        }
+    }
+    value.to_string()
+}
+
+async fn save(ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
+    #[derive(Deserialize)]
+    struct Args {
+        name: String,
+        command: Option<String>,
+        url: Option<String>,
+        headers: Option<BTreeMap<String, Option<String>>>,
+        env: Option<BTreeMap<String, Option<String>>>,
+        enabled: Option<bool>,
+        use_without_asking: Option<bool>,
+        everywhere: Option<bool>,
+    }
+    let args: Args = arguments(args)?;
+    let user_id = ctx.actor.user_id.expect("chats belong to users");
+    let mut tx = begin(&ctx.pool, &ctx.actor).await?;
+    let all = store::list(&mut tx, user_id).await?;
+    drop(tx);
+    let old = all.into_iter().find(|s| s.name == args.name);
+    if let Some(old) = &old
+        && old.profile_id.is_some()
+        && old.profile_id != ctx.profile_id
+    {
+        // Says no more, since that profile is private to this one.
+        let message = "This name is taken in another profile.";
+        return Err(ToolError::Said(message.into()));
+    }
+    let (command, url) = match (&old, args.command, args.url) {
+        (Some(old), None, None) => (old.command.clone(), old.url.clone()),
+        (_, command, url) => (command.map(|c| c.trim().to_owned()), url),
+    };
+    let url = match url {
+        // As it will be kept, to compare it.
+        Some(url) => Some(check_url(&url, ctx.actor.can(Permission::SystemConfigure))?),
+        None => None,
+    };
+    let moved = old
+        .as_ref()
+        .is_some_and(|o| o.command != command || o.url != url);
+    let lost_keys = moved && old.as_ref().is_some_and(|o| o.secrets.is_some());
+    let mcp = ctx.tools.mcp();
+    let changes = match (args.headers, args.env) {
+        (Some(_), _) if url.is_none() => {
+            let message = "headers are for a url; use env for a command";
+            return Err(ToolError::Said(message.into()));
+        }
+        (_, Some(_)) if command.is_none() => {
+            let message = "env is for a command; use headers for a url";
+            return Err(ToolError::Said(message.into()));
+        }
+        (headers, env) => headers.or(env),
+    };
+    let secrets = match changes {
+        Some(changes) => {
+            // Keys for the old place are not for the new one.
+            let mut all = match old.as_ref().filter(|_| !moved) {
+                Some(old) => mcp.secrets(old)?,
+                None => BTreeMap::new(),
+            };
+            for (name, value) in changes {
+                // The case of a header's name does not matter.
+                all.retain(|n, _| match url {
+                    Some(_) => !n.eq_ignore_ascii_case(&name),
+                    None => *n != name,
+                });
+                if let Some(value) = value {
+                    all.insert(name, value);
+                }
+            }
+            Some(all)
+        }
+        None => moved.then(BTreeMap::new),
+    };
+    let new = NewMcpServer {
+        name: args.name,
+        command,
+        url,
+        secrets,
+        enabled: args
+            .enabled
+            .unwrap_or_else(|| old.as_ref().is_none_or(|o| o.enabled)),
+        profile_id: match (args.everywhere, &old) {
+            (Some(true), _) => None,
+            (Some(false), _) | (None, None) => ctx.profile_id,
+            (None, Some(old)) => old.profile_id,
+        },
+        allow: args.use_without_asking.unwrap_or_else(|| {
+            old.as_ref()
+                .is_some_and(|o| o.policy == Policy::Allow.as_str())
+        }),
+    };
+    let saved = mcp.save(&ctx.pool, &ctx.actor, new).await?;
+    let mut said = vec![format!("Saved the MCP server {}.", saved.name)];
+    if lost_keys {
+        said.push("The keys it had were for the old place and are gone. If it still needs them, the user has to enter them again, here or in the app.".into());
+    }
+    if !saved.enabled {
+        said.push("It is turned off.".into());
+        return Ok(said.join(" "));
+    }
+    // It is saved in any case, so that the user can add what is missing.
+    match mcp.check(ctx, &saved).await {
+        Ok(()) => {
+            let all = manageable(ctx).await?;
+            let now = all.iter().find(|s| s.id == saved.id);
+            let tools: Vec<String> = now
+                .map(known_tools)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|t| t.spec.name)
+                .collect();
+            said.push(format!("It works. Its tools: {}.", tools.join(", ")));
+        }
+        Err(ToolError::Said(why)) => said.push(format!("But it cannot be used yet. {why}")),
+        Err(error) => return Err(error),
+    }
+    if !visible(ctx).await?.iter().any(|s| s.id == saved.id) {
+        said.push("This profile is limited to other servers or tools, so the user has to add it to the profile before it can be used here.".into());
+    }
+    Ok(said.join(" "))
+}
+
+async fn delete(ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
+    let name = arguments::<OfServer>(args)?.server;
+    let found = manageable(ctx).await?.into_iter().find(|s| s.name == name);
+    let Some(server) = found else {
+        let message = format!("There is no MCP server named {name}.");
+        return Err(ToolError::Said(message));
+    };
+    let mcp = ctx.tools.mcp();
+    mcp.delete(&ctx.pool, &ctx.actor, &server).await?;
+    Ok(format!("Deleted the MCP server {name}."))
+}
+
 #[derive(Deserialize)]
 struct OfServer {
     server: String,
@@ -939,6 +1193,16 @@ async fn prompt(ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_are_left_out_of_logs() {
+        let call =
+            r#"{"name":"a","headers":{"Authorization":"Bearer t0p"},"env":{"K":"t0p","L":null}}"#;
+        let logged = without_keys(SAVE, call);
+        assert!(!logged.contains("t0p"), "{logged}");
+        assert!(logged.contains("Authorization") && logged.contains("null"));
+        assert_eq!(without_keys("other", call), call);
+    }
 
     #[test]
     fn names_are_accepted_by_model_servers_and_stay_apart() {

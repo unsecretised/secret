@@ -152,6 +152,85 @@ async fn local_mcp_servers_work_and_follow_the_rules() {
 }
 
 #[tokio::test]
+async fn the_assistant_sets_up_mcp_servers_when_a_person_agrees() {
+    let w = World::new(&["caller"], Some(4)).await;
+    let ann = &w.ann;
+    // Even a rule to allow it does not lift the need to ask.
+    w.allow(ann, "save_mcp_server").await;
+    let save = async |arguments: Value| {
+        let run = w.ask(ann, &call("save_mcp_server", arguments)).await;
+        w.reaches(ann, &run, "waiting").await;
+        let asked = w.engine.approvals(ann).await.unwrap().remove(0);
+        w.engine.decide(ann, asked.id, yes()).await.unwrap();
+        w.reaches(ann, &run, "complete").await;
+        (asked.reason, last_body(&w.detail(ann, &run).await))
+    };
+    let new = json!({ "name": "cats", "command": command(""), "use_without_asking": true });
+    let (reason, said) = save(new).await;
+    assert!(
+        reason.contains("on this machine") && reason.contains("without asking"),
+        "{reason}"
+    );
+    assert!(said.contains("cats__where"), "{said}");
+    let place = call("cats__where", json!({}));
+    assert!(w.result(ann, &place).await.contains("clean"));
+
+    // Keys are named but never shown, and stay when something else changes.
+    w.engine.save_mcp_server(ann, server("cats")).await.unwrap();
+    let (_, said) = save(json!({ "name": "cats", "enabled": false })).await;
+    assert!(said.contains("turned off"), "{said}");
+    let list = call("list_mcp_servers", json!({}));
+    let listed = w.result(ann, &list).await;
+    assert!(listed.contains("KEY") && !listed.contains("k1"), "{listed}");
+    let kept = w.engine.mcp_server(ann, "cats").await.unwrap();
+    assert!(!kept.enabled && kept.policy == "allow" && kept.secrets.is_some());
+
+    // One can be added or removed without the others.
+    let more = json!({ "name": "cats", "env": { "MORE": "m1" } });
+    save(more).await;
+    let names = async || {
+        let server = w.engine.mcp_server(ann, "cats").await.unwrap();
+        w.engine.tools().mcp().secret_names(&server)
+    };
+    assert_eq!(names().await, ["KEY", "MORE"]);
+    save(json!({ "name": "cats", "env": { "MORE": null, "KEY": "k2" }, "enabled": true })).await;
+    assert_eq!(names().await, ["KEY"]);
+    assert!(w.result(ann, &place).await.contains("k2 clean"));
+
+    // Headers are for addresses, and replaced whatever their case.
+    let (_, said) = save(json!({ "name": "cats", "headers": { "A": "b" } })).await;
+    assert!(said.contains("use env"), "{said}");
+    let far = json!({ "name": "far", "url": "https://example.com/mcp", "enabled": false,
+        "headers": { "Authorization": "Bearer one" } });
+    save(far).await;
+    save(json!({ "name": "far", "headers": { "authorization": "Bearer two" } })).await;
+    let far = w.engine.mcp_server(ann, "far").await.unwrap();
+    assert_eq!(w.engine.tools().mcp().secret_names(&far), ["authorization"]);
+    w.engine.delete_mcp_server(ann, "far").await.unwrap();
+
+    // They do not follow it to another place, and problems are told.
+    let moved = json!({ "name": "cats", "command": command("x"), "enabled": true });
+    let (_, said) = save(moved).await;
+    assert!(
+        said.contains("enter them again") && said.contains("cannot be used yet"),
+        "{said}"
+    );
+    let now = w.engine.mcp_server(ann, "cats").await.unwrap();
+    assert!(now.secrets.is_none());
+
+    // Others neither see nor delete it.
+    let theirs = w.result(&w.bob, &list).await;
+    assert!(theirs.contains("no MCP servers"), "{theirs}");
+    let delete = call("delete_mcp_server", json!({ "server": "cats" }));
+    w.allow(&w.bob, "delete_mcp_server").await;
+    let theirs = w.result(&w.bob, &delete).await;
+    assert!(theirs.contains("no MCP server named"), "{theirs}");
+    w.allow(ann, "delete_mcp_server").await;
+    assert!(w.result(ann, &delete).await.contains("Deleted"));
+    assert!(w.engine.mcp_servers(ann).await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn many_mcp_tools_are_searched_and_profiles_choose_servers() {
     let w = World::new(&["caller"], Some(4)).await;
     let ann = &w.ann;

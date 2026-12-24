@@ -15,6 +15,7 @@ Date: 2026-12-22
 | Remote MCP servers must use https and a public address, except for admins | As with model servers |
 | A sign-in to an MCP server is finished by the person's own signed-in app | Otherwise someone could be tricked into connecting an attacker's account |
 | MCP tools ask by default | Nobody knows what they do |
+| The assistant can set up MCP servers, but a person confirms it every time | A new server can run programs and send data out. Keys given in a chat stay in that chat, unencrypted, but are left out of the audit log. The app takes them without a chat |
 | With many MCP tools, a chat searches for them | Long lists cost context and confuse small models |
 | The browser is Debian's Chromium in the user's sandbox, for everyone | Web pages are the most hostile thing the assistant meets. On this Mac, one hole would reach everything. Cookies are kept apart by the virtual machines, and the sandbox's proxy already allows only public addresses |
 | It is spoken with over a pipe with about 600 lines of our own, not `chromiumoxide` | Nothing listens on a port, and the channel into the sandbox already exists. Only about fifteen commands of the protocol are needed. The crates were looked at, not tried out |

@@ -158,6 +158,8 @@ curl -s -X PUT localhost:8420/v1/mcp-servers/docs -H 'content-type: application/
 curl -s -X POST localhost:8420/v1/mcp-servers/files/check      # connects, and lists its tools
 ```
 
+Or ask the assistant to add, change, or delete one. You approve each change to a server first. It can set headers and environment variables too, such as a bearer token. The server's copy is encrypted, but what you write in a chat stays in that chat, so enter keys in the app if you do not want them there.
+
 Those with a `command` run where your commands run. For servers with a sign-in, `POST /v1/mcp-servers/<name>/sign-in` gives a page to open; send the address it ends at to `.../sign-in/finish`. Their tools ask each time unless you set `allow`, or a rule for `<server>__<tool>`. With more than `mcp.max_listed_tools`, the assistant searches for tools instead of seeing all.
 
 **The web:** the assistant can search, read pages, and use a real browser. The browser always runs in your sandbox, also for admins, and keeps its own cookies for each user. Looking at pages is free. Clicking and typing asks first and names the element and site. `DELETE /v1/browser` signs you out everywhere.

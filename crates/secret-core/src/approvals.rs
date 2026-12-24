@@ -74,8 +74,9 @@ impl Engine {
         if !execution::decide(&mut tx, id, state, note.as_deref()).await? {
             return Err(CoreError::Decided);
         }
+        let arguments = secret_tools::mcp::without_keys(&approval.tool, &approval.arguments);
         let detail = json!({
-            "tool": approval.tool, "arguments": approval.arguments, "reason": approval.reason,
+            "tool": approval.tool, "arguments": arguments, "reason": approval.reason,
             "chat_id": approval.chat_id, "always": decision.always,
         });
         let action = if decision.approve {
