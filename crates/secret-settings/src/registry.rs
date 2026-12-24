@@ -17,6 +17,8 @@ pub enum Kind {
     IpAddress,
     /// `https://host[:port]`, or `http://localhost[:port]`.
     Origin,
+    /// Any `http` or `https` address, maybe with a path, or empty if not set.
+    Server,
     /// A bare host name.
     Domain,
     /// A container image, such as `docker.io/library/python:3.14`.
@@ -104,6 +106,16 @@ fn is_origin(s: &str) -> bool {
         && (url.scheme() == "https" || (url.scheme() == "http" && host == "localhost"))
 }
 
+fn is_server(s: &str) -> bool {
+    let Ok(url) = Url::parse(s) else { return false };
+    s.len() <= 1000
+        && matches!(url.scheme(), "http" | "https")
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+}
+
 fn is_image(s: &str) -> bool {
     // Goes on a command line, so it must not look like an option.
     s.len() <= 300
@@ -146,6 +158,7 @@ impl Kind {
             | Kind::Hours
             | Kind::Image
             | Kind::Origin
+            | Kind::Server
             | Kind::Domain
             | Kind::AppleId
             | Kind::Path
@@ -167,6 +180,7 @@ impl Kind {
             Kind::Choice(options) => value.as_str().is_some_and(|s| options.contains(&s)),
             Kind::IpAddress => value.as_str().is_some_and(|s| s.parse::<IpAddr>().is_ok()),
             Kind::Origin => value.as_str().is_some_and(is_origin),
+            Kind::Server => value.as_str().is_some_and(|s| s.is_empty() || is_server(s)),
             Kind::Domain => value.as_str().is_some_and(is_domain),
             Kind::Image => value
                 .as_str()
@@ -210,6 +224,9 @@ impl Kind {
             Kind::IpAddress => "an IP address".into(),
             Kind::Origin => {
                 "an address like https://secret.example.com, or http://localhost with a port".into()
+            }
+            Kind::Server => {
+                "an address like http://localhost:8888 or https://example.com/path, or empty".into()
             }
             Kind::Domain => "a domain like secret.example.com, or localhost".into(),
             Kind::Image => {
@@ -277,6 +294,7 @@ pub mod keys {
     pub const WEBHOOK_BODY: &str = "webhooks.max_body_kb";
     pub const WEBHOOK_RATE: &str = "webhooks.per_minute";
     pub const EMAIL_LIMIT: &str = "email.user_limit_mb";
+    pub const SEARXNG: &str = "web.searxng_url";
     pub const LISTED_TOOLS: &str = "mcp.max_listed_tools";
     pub const SANDBOX_IMAGE: &str = "sandbox.image";
     pub const SANDBOX_INTERNET: &str = "sandbox.internet";
@@ -892,6 +910,12 @@ fn builtin() -> Vec<SettingDef> {
             },
             || json!(600),
         ),
+        security(
+            keys::SEARXNG,
+            "A SearXNG server to search the web with. It gets everyone's searches, and may be on this machine or its network. Its settings.yml must list json under search.formats. If empty, DuckDuckGo is used, which often refuses.",
+            Kind::Server,
+            || json!(""),
+        ),
         SettingDef {
             key: keys::PAGE_SIZE,
             summary: "Items returned by list endpoints when the request gives no limit.",
@@ -1136,6 +1160,23 @@ mod tests {
                 "-a.com",
                 "1.2.3.4",
                 "",
+            ],
+        );
+        check(
+            Kind::Server,
+            &[
+                "",
+                "http://localhost:8888",
+                "http://192.168.1.5:8888/",
+                "https://example.com/searxng",
+            ],
+            &[
+                "localhost:8888",
+                "ftp://example.com",
+                "file:///etc/passwd",
+                "https://u:p@example.com",
+                "https://example.com/?q=x",
+                "https://example.com/#x",
             ],
         );
         check(

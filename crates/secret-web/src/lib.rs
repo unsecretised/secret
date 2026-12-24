@@ -1,6 +1,7 @@
 //! Searching the web and reading pages, without a browser. Only public
 //! addresses can be reached, so this cannot be used to look around the
-//! network that Secret runs in.
+//! network that Secret runs in. The one exception is the SearXNG server that
+//! an admin chose.
 
 pub mod browser;
 mod search;
@@ -13,7 +14,7 @@ use reqwest::{Client, redirect};
 use secret_models::{PublicOnly, is_allowed_literal};
 use url::Url;
 
-pub use search::{DuckDuckGo, Hit, SearchProvider};
+pub use search::{DuckDuckGo, Hit, SearchProvider, SearxNg};
 
 /// The most that is read of a page.
 const MAX_BYTES: usize = 10 << 20;
@@ -43,6 +44,9 @@ pub struct Fetched {
 #[derive(Clone)]
 pub struct Web {
     client: Client,
+    /// Only for the SearXNG server, which may be on this machine.
+    any_address: Client,
+    /// Used without a SearXNG server.
     provider: Arc<dyn SearchProvider>,
 }
 
@@ -51,6 +55,7 @@ impl Default for Web {
         let client = client();
         Web {
             provider: Arc::new(DuckDuckGo::new(client.clone())),
+            any_address: any_address(),
             client,
         }
     }
@@ -78,6 +83,18 @@ fn client() -> Client {
         .expect("a valid HTTP client")
 }
 
+fn any_address() -> Client {
+    Client::builder()
+        .user_agent(NAME)
+        // It could lead anywhere in this network.
+        .redirect(redirect::Policy::none())
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        .build()
+        .expect("a valid HTTP client")
+}
+
 fn is_allowed(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https") && is_allowed_literal(url)
 }
@@ -95,15 +112,15 @@ fn explain(error: reqwest::Error) -> WebError {
 }
 
 impl Web {
-    pub fn with_provider(provider: Arc<dyn SearchProvider>) -> Web {
-        Web {
-            client: client(),
-            provider,
+    /// `searxng` is the address of a SearXNG server, if there is one.
+    pub async fn search(&self, query: &str, searxng: Option<&str>) -> Result<Vec<Hit>> {
+        match searxng {
+            Some(address) => {
+                let provider = SearxNg::new(self.any_address.clone(), address);
+                provider.search(query).await
+            }
+            None => self.provider.search(query).await,
         }
-    }
-
-    pub async fn search(&self, query: &str) -> Result<Vec<Hit>> {
-        self.provider.search(query).await
     }
 
     pub async fn fetch(&self, url: &str) -> Result<Fetched> {
@@ -164,12 +181,26 @@ mod tests {
     #[ignore]
     async fn the_real_web_works() {
         let web = Web::default();
-        let hits = web.search("rust programming language").await.unwrap();
+        let hits = web.search("rust programming language", None).await.unwrap();
         assert!(hits.len() >= 5, "{hits:?}");
         assert!(hits.iter().any(|h| h.url.contains("rust-lang.org")));
         assert!(hits.iter().all(|h| !h.url.contains("duckduckgo.com")));
         let page = web.fetch("http://example.com").await.unwrap();
         assert_eq!(page.media_type, "text/html");
         assert!(String::from_utf8_lossy(&page.body).contains("Example Domain"));
+    }
+
+    /// Needs a SearXNG server: set `SECRET_TEST_SEARXNG` to its address.
+    #[tokio::test]
+    #[ignore]
+    async fn a_real_searxng_works() {
+        let address = std::env::var("SECRET_TEST_SEARXNG").expect("an address");
+        let web = Web::default();
+        let hits = web.search("rust programming language", Some(&address));
+        let hits = hits.await.unwrap();
+        assert!(
+            hits.iter().any(|h| h.url.contains("rust-lang.org")),
+            "{hits:?}"
+        );
     }
 }

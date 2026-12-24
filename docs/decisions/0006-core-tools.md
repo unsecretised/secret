@@ -10,6 +10,7 @@ Date: 2026-12-22
 | Deleting a profile keeps its files, which become global | Files are not lost by accident |
 | Skills the assistant writes need approval | They are instructions for all later chats, so a web page must not be able to plant one |
 | Reading pages says honestly what it is in the user agent | Some sites and DuckDuckGo may refuse it. Pretending to be a person's browser is not right |
+| Searches can go to the owner's own SearXNG server, `web.searxng_url` | Added 2026-12-24, as DuckDuckGo answered even single searches with a captcha. It needs no account or key. Only an admin can set it, and only it may be on a private address |
 | MCP through `rmcp`, the official Rust SDK | Maintained, with OAuth |
 | Local MCP servers run as commands do: on this Mac for admins, in the sandbox for others | The same rules for all code. They cannot use Secret's own tools |
 | Remote MCP servers must use https and a public address, except for admins | As with model servers |

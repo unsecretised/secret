@@ -1,10 +1,12 @@
 //! Searching and reading the web.
 
 use secret_files::documents::worker;
+use secret_settings::keys;
 use secret_web::WebError;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::commands::internal;
 use crate::{Check, Tool, ToolContext, ToolError, arguments};
 
 /// Characters returned at once.
@@ -54,7 +56,9 @@ async fn search(ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
         query: String,
     }
     let query = arguments::<Args>(args)?.query;
-    let hits = ctx.tools.web().search(&query).await?;
+    let searxng = ctx.settings.system(keys::SEARXNG).await.map_err(internal)?;
+    let searxng = searxng.as_str().filter(|address| !address.is_empty());
+    let hits = ctx.tools.web().search(&query, searxng).await?;
     if hits.is_empty() {
         return Ok("Nothing was found.".into());
     }

@@ -774,6 +774,17 @@ How long the tunnel may take to come up after a change, before the change is und
 - Needs restart: no
 - Needs confirmation: no
 
+## `web.searxng_url`
+
+A SearXNG server to search the web with. It gets everyone's searches, and may be on this machine or its network. Its settings.yml must list json under search.formats. If empty, DuckDuckGo is used, which often refuses.
+
+- Endpoint: `/v1/settings/web.searxng_url`
+- Value: an address like http://localhost:8888 or https://example.com/path, or empty
+- Default: `""`
+- Scopes: system
+- Needs restart: no
+- Needs confirmation: yes
+
 ## `webhooks.max_body_kb`
 
 The largest webhook delivery accepted, in kilobytes.

@@ -91,6 +91,25 @@ Passkeys need HTTPS on any address other than `localhost`. One way is a [Cloudfl
 
 Others sign up at `/register`, and you let them in with `secret users approve <handle>`.
 
+## Web search
+
+Without this, searches go to DuckDuckGo, which often asks for a captcha instead of answering. [SearXNG](https://docs.searxng.org) is a search server that you run yourself. It asks several search engines, so it still works when one of them refuses. With Docker:
+
+```sh
+mkdir -p ~/searxng
+cat > ~/searxng/settings.yml <<EOF
+use_default_settings: true
+server:
+  secret_key: "$(openssl rand -hex 32)"
+search:
+  formats: [html, json]
+EOF
+docker run -d --name searxng --restart unless-stopped -p 127.0.0.1:8888:8080 -v ~/searxng:/etc/searxng docker.io/searxng/searxng:latest
+secret settings set web.searxng_url http://localhost:8888 --yes
+```
+
+Secret needs `json` in that list, which SearXNG leaves out by default. Any other SearXNG server that allows it works too, but it sees everyone's searches.
+
 ## Without the guided setup
 
 For scripts:
@@ -139,4 +158,5 @@ This keeps your data: the Postgres database `secret`, the folder `~/Library/Appl
 | "could not listen on ... port 8420" | Something else uses the port: `secret settings set server.port <port>`. Change `auth.public_url` to match |
 | The setup link has expired | `secret setup-code` |
 | Someone lost their passkeys | `secret users recover <handle>` |
+| "DuckDuckGo wants proof of a human visitor" | [Set up SearXNG](#web-search) |
 | The sandbox is not ready | `brew install container`, then `secret sandbox setup` |

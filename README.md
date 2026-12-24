@@ -164,6 +164,8 @@ Those with a `command` run where your commands run. For servers with a sign-in, 
 
 **The web:** the assistant can search, read pages, and use a real browser. The browser always runs in your sandbox, also for admins, and keeps its own cookies for each user. Looking at pages is free. Clicking and typing asks first and names the element and site. `DELETE /v1/browser` signs you out everywhere.
 
+Searches go to DuckDuckGo, which often takes Secret for a bot and refuses. For searches that work, [set up SearXNG](docs/setup.md#web-search).
+
 **Questions:** when the assistant asks you something, the run is `waiting`. See `/v1/questions`, and answer with `POST /v1/questions/<id>/answer`.
 
 ## Receiving email

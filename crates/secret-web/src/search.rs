@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use reqwest::{Client, StatusCode};
 use scraper::{ElementRef, Html, Selector};
+use serde::Deserialize;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 use url::Url;
@@ -37,6 +38,9 @@ pub struct DuckDuckGo {
 /// It stops answering those who ask too fast.
 const PAUSE: Duration = Duration::from_millis(1500);
 
+const CAPTCHA: &str = "DuckDuckGo wants proof of a human visitor, so trying again now will not \
+    help. An admin can set web.searxng_url to search with SearXNG instead";
+
 impl DuckDuckGo {
     pub fn new(client: Client) -> DuckDuckGo {
         DuckDuckGo {
@@ -58,10 +62,12 @@ impl SearchProvider for DuckDuckGo {
             let request = self.client.get(url.expect("a valid address"));
             let response = request.send().await.map_err(explain)?;
             let status = response.status();
-            // It answers 202 instead of 429.
+            // It answers 202 with a captcha to those it takes for bots.
+            if status == StatusCode::ACCEPTED {
+                return Err(failed(CAPTCHA));
+            }
             if status != StatusCode::OK {
-                let message = format!("DuckDuckGo refuses to answer for now ({status})");
-                return Err(failed(message));
+                return Err(failed(format!("DuckDuckGo answered {status}")));
             }
             let page = response.text().await.map_err(explain)?;
             let read = tokio::task::spawn_blocking(move || read_results(&page));
@@ -69,6 +75,83 @@ impl SearchProvider for DuckDuckGo {
                 .map_err(|_| failed("the results cannot be read"))?
         })
     }
+}
+
+/// A SearXNG server, which asks several search engines.
+pub struct SearxNg {
+    client: Client,
+    /// Without a slash at the end.
+    address: String,
+}
+
+/// It can send many more, the last of them hardly related.
+const MOST_HITS: usize = 15;
+
+impl SearxNg {
+    pub fn new(client: Client, address: &str) -> SearxNg {
+        SearxNg {
+            client,
+            address: address.trim_end_matches('/').to_owned(),
+        }
+    }
+}
+
+impl SearchProvider for SearxNg {
+    fn search<'a>(&'a self, query: &'a str) -> Answer<'a> {
+        Box::pin(async move {
+            let address = format!("{}/search", self.address);
+            let parameters = [("q", query), ("format", "json")];
+            let url = Url::parse_with_params(&address, parameters)
+                .map_err(|e| failed(format!("web.searxng_url is not a web address: {e}")))?;
+            let response = self.client.get(url).send().await;
+            let response = response
+                .map_err(|e| failed(format!("SearXNG cannot be reached: {}", explain(e))))?;
+            match response.status() {
+                StatusCode::OK => {}
+                StatusCode::FORBIDDEN => {
+                    return Err(failed(
+                        "SearXNG refused; its settings.yml must list json under search.formats",
+                    ));
+                }
+                status => return Err(failed(format!("SearXNG answered {status}"))),
+            }
+            read_json(&response.bytes().await.map_err(explain)?)
+        })
+    }
+}
+
+fn read_json(body: &[u8]) -> Result<Vec<Hit>> {
+    #[derive(Deserialize)]
+    struct Page {
+        results: Vec<Found>,
+        /// Names and reasons.
+        #[serde(default)]
+        unresponsive_engines: Vec<Vec<String>>,
+    }
+    #[derive(Deserialize)]
+    struct Found {
+        url: Option<String>,
+        title: Option<String>,
+        content: Option<String>,
+    }
+    let page: Page = serde_json::from_slice(body)
+        .map_err(|_| failed("SearXNG sent something other than search results"))?;
+    // Finding nothing is an answer only if the engines were able to look.
+    if page.results.is_empty() && !page.unresponsive_engines.is_empty() {
+        let engines = page.unresponsive_engines.iter().map(|e| e.join(": "));
+        let engines = engines.collect::<Vec<_>>().join(", ");
+        return Err(failed(format!(
+            "SearXNG found nothing, and some search engines did not answer it ({engines})"
+        )));
+    }
+    let hits = page.results.into_iter().filter_map(|found| {
+        Some(Hit {
+            title: found.title.unwrap_or_default(),
+            url: found.url.filter(|u| !u.is_empty())?,
+            excerpt: found.content.unwrap_or_default(),
+        })
+    });
+    Ok(hits.take(MOST_HITS).collect())
 }
 
 fn select(css: &str) -> Selector {
@@ -113,9 +196,7 @@ fn read_results(page: &str) -> Result<Vec<Hit>> {
     }
     // Finding nothing is an answer, but a page that says neither is not.
     if hits.is_empty() && page.select(&select(".no-results")).next().is_none() {
-        return Err(failed(
-            "DuckDuckGo did not send results; it may want proof of a human visitor",
-        ));
+        return Err(failed(CAPTCHA));
     }
     Ok(hits)
 }
@@ -123,6 +204,32 @@ fn read_results(page: &str) -> Result<Vec<Hit>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn searxng_results_are_read() {
+        let body = br#"{"query":"x","results":[
+            {"url":"https://a.example/","title":"One","content":"Some text.","engine":"e"},
+            {"url":"https://b.example/","title":"Two","content":null}
+        ],"unresponsive_engines":[["brave","too many requests"]]}"#;
+        let hits = read_json(body).unwrap();
+        let read: Vec<_> = hits
+            .iter()
+            .map(|h| (&*h.title, &*h.url, &*h.excerpt))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                ("One", "https://a.example/", "Some text."),
+                ("Two", "https://b.example/", ""),
+            ]
+        );
+        let nothing = br#"{"results":[],"unresponsive_engines":[]}"#;
+        assert_eq!(read_json(nothing).unwrap(), []);
+        let blocked = br#"{"results":[],"unresponsive_engines":[["brave","CAPTCHA"]]}"#;
+        let error = read_json(blocked).unwrap_err().to_string();
+        assert!(error.contains("brave: CAPTCHA"), "{error}");
+        assert!(read_json(b"<html>").is_err());
+    }
 
     #[test]
     fn results_are_read_without_the_ads() {
