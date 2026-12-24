@@ -217,8 +217,11 @@ struct ToolPermissionsView: View {
     var chatID: String?
     @Environment(AppModel.self) private var app
     @State private var search = ""
+    /// How many tools are done, while a rule is applied to all of them.
+    @State private var progress: (done: Int, total: Int)?
 
     private struct Everything: Sendable { let policies: ToolPolicies; let custom: [String]; let mcp: [MCPServer] }
+    private enum Choice: Hashable { case rule(String?), mixed }
     private var query: Query { ["profile_id": profileID, "chat_id": chatID] }
 
     var body: some View {
@@ -234,6 +237,7 @@ struct ToolPermissionsView: View {
                     Text("Without a rule, the assistant asks before it runs code outside the sandbox or changes anything that affects security or everyone. The rest is allowed. "
                         + (chatID != nil ? "A rule for this chat can lift “ask”, but not “deny”." : "The stricter of your rule and the profile’s wins."))
                 }
+                if search.isEmpty { everyTool(all) }
                 section("Built in", all.policies.tools.filter { !mcpNames.contains($0) && !all.custom.contains($0) }, all)
                 section("Custom", all.custom, all)
                 ForEach(all.mcp) { section($0.name, $0.tools.map(\.name), all) }
@@ -244,8 +248,70 @@ struct ToolPermissionsView: View {
             .formStyle(.grouped)
         }
         .searchable(text: $search, prompt: "Search tools")
-        .disabled(app.me?.credential == "api_token")
+        .disabled(app.me?.credential == "api_token" || progress != nil)
     }
+
+    // MARK: All tools
+
+    private func everyTool(_ all: Everything) -> some View {
+        let tools = Set(all.policies.tools).union(all.custom).union(all.mcp.flatMap { $0.tools.map(\.name) }).sorted()
+        let rules = Dictionary(all.policies.items.filter(isHere).map { ($0.tool, $0.policy) }) { first, _ in first }
+        let common = [nil, "allow", "ask", "deny"].first { policy in tools.allSatisfy { rules[$0] == Self.rule(policy, for: $0) } }
+        let current = common.map(Choice.rule) ?? .mixed
+        return Section {
+            Picker(selection: Binding(get: { current }, set: { if case .rule(let policy) = $0 { setAll(policy, tools, rules) } })) {
+                if current == .mixed { Text("Mixed").tag(Choice.mixed) }
+                Text("No rule").tag(Choice.rule(nil))
+                Text("Allow").tag(Choice.rule("allow"))
+                Text("Ask").tag(Choice.rule("ask"))
+                Text("Deny").tag(Choice.rule("deny"))
+            } label: {
+                Text("All tools")
+                if let progress { Text("Changing \(progress.done) of \(progress.total)…") }
+            }
+        } footer: {
+            Text("Replaces the rule of every tool below. You can still change single tools afterwards. Tools added later start without a rule.")
+        }
+    }
+
+    /// Asking for permission to ask a question would be pointless.
+    private static func rule(_ policy: String?, for tool: String) -> String? { policy == "ask" && tool == "ask_user" ? nil : policy }
+
+    private func setAll(_ policy: String?, _ tools: [String], _ rules: [String: String]) {
+        let changes = tools.map { (tool: $0, policy: Self.rule(policy, for: $0)) }.filter { rules[$0.tool] != $0.policy }
+        guard !changes.isEmpty else { return }
+        let place = chatID != nil ? " in this chat" : profileID != nil ? " in this profile" : ""
+        let (title, message, button) = switch policy {
+        case "allow": ("Allow all tools\(place)?", "The assistant uses them without asking you, also to run code. Only some changes that affect security are still asked about.", "Allow All")
+        case "ask": ("Ask about all tools\(place)?", "The assistant asks you before every use of a tool.", "Ask for All")
+        case "deny": ("Deny all tools\(place)?", "The assistant cannot use any of them.", "Deny All")
+        default: ("Remove all rules\(place)?", "Every tool goes back to its default.", "Remove All")
+        }
+        app.confirm(title, message + " This replaces the rules you made for single tools\(place).", button: button) {
+            // One at a time: the server has no way to change several at once.
+            progress = (0, changes.count)
+            defer { progress = nil }
+            do {
+                for (done, change) in changes.enumerated() {
+                    progress = (done, changes.count)
+                    do {
+                        try await save(change.tool, change.policy)
+                    } catch let error as APIError where error.status == 404 {
+                        continue // The tool was removed in the meantime.
+                    }
+                }
+            } catch {
+                // Show what was changed until then.
+                let done = progress?.done ?? 0
+                app.changed()
+                throw APIError(
+                    status: 0, code: "incomplete",
+                    message: "Only \(done) of \(changes.count) tools were changed. \(error.localizedDescription) Choose it again to do the rest.")
+            }
+        }
+    }
+
+    // MARK: Single tools
 
     private func isHere(_ policy: ToolPolicy) -> Bool { policy.profileId == profileID && policy.chatId == chatID }
 
@@ -271,16 +337,19 @@ struct ToolPermissionsView: View {
     }
 
     private func set(_ tool: String, _ policy: String?) {
-        let path = "/v1/tool-policies/\(API.escape(tool))"
-        guard let policy else {
-            app.perform { try await app.api.call("DELETE", path, query: query) }
-            return
-        }
-        let save = { try await app.api.call("PUT", path, ["policy": .string(policy), "confirm": true], query: query) }
         if policy == "allow" {
-            app.confirm("Always allow \(tool)?", "The assistant uses it without asking you.", button: "Allow", action: save)
+            app.confirm("Always allow \(tool)?", "The assistant uses it without asking you.", button: "Allow") { try await save(tool, policy) }
         } else {
-            app.perform(save)
+            app.perform { try await save(tool, policy) }
+        }
+    }
+
+    private func save(_ tool: String, _ policy: String?) async throws {
+        let path = "/v1/tool-policies/\(API.escape(tool))"
+        if let policy {
+            try await app.api.call("PUT", path, ["policy": .string(policy), "confirm": true], query: query)
+        } else {
+            try await app.api.call("DELETE", path, query: query)
         }
     }
 }
