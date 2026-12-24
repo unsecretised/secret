@@ -14,6 +14,7 @@ use tokio::process::Command;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
+use crate::hide::Hider;
 use crate::{ExecError, Result, address};
 
 /// The largest frame accepted. The other side may be hostile.
@@ -40,6 +41,9 @@ pub struct Job {
     /// Once there is too much output, the oldest is dropped, not the newest.
     #[serde(skip)]
     pub keep_newest: bool,
+    /// Replaced wherever they are in what it prints.
+    #[serde(skip)]
+    pub hide: Vec<String>,
 }
 
 fn seconds<S: serde::Serializer>(d: &Duration, s: S) -> std::result::Result<S::Ok, S::Error> {
@@ -164,6 +168,7 @@ pub(crate) async fn run(mut program: Command, job: &Job, io: Io<'_>) -> Result<E
     let mut file = tokio::fs::File::create(output).await?;
     let mut saved = 0u64;
     let mut cut = false;
+    let mut hider = Hider::new(&job.hide);
     let mut streams: HashMap<u32, mpsc::Sender<Vec<u8>>> = HashMap::new();
     let mut stopping = false;
     let grace = tokio::time::sleep(job.time_limit + Duration::from_secs(60));
@@ -193,6 +198,7 @@ pub(crate) async fn run(mut program: Command, job: &Job, io: Io<'_>) -> Result<E
         let has_room = tasks.len() < MAX_STREAMS;
         match kind {
             b'1' => {
+                let data = hider.pass(data);
                 if job.keep_newest && saved > 0 && saved + data.len() as u64 > limit / 2 {
                     // Half is in the file before this one.
                     file.flush().await?;
@@ -254,6 +260,10 @@ pub(crate) async fn run(mut program: Command, job: &Job, io: Io<'_>) -> Result<E
         // Forget connections that ended from the other side.
         streams.retain(|_, s| !s.is_closed());
     };
+    let rest = hider.finish();
+    let room = limit.saturating_sub(saved).min(rest.len() as u64);
+    file.write_all(&rest[..room as usize]).await?;
+    cut |= room < rest.len() as u64;
     file.flush().await?;
     drop(send);
     // Closes its input, so a runner that is still there kills the command.
@@ -388,6 +398,7 @@ mod tests {
             internet: true,
             talks: false,
             keep_newest: false,
+            hide: Vec::new(),
         };
         let slow = Arc::new(Slow::default());
         let io = Io {

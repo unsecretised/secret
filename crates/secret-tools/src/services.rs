@@ -296,6 +296,7 @@ async fn run_once(
         background: true,
         seconds: Some(YEAR),
         keep_newest: true,
+        secrets: Vec::new(),
         env,
         talk: None,
         uses_tools: true,
@@ -377,6 +378,7 @@ async fn is_healthy(ctx: &ToolContext, port: i32, path: &str) -> bool {
             internet: false,
             talks: false,
             keep_newest: false,
+            hide: Vec::new(),
         };
         let (_keep, stop) = watch::channel(false);
         let nowhere = std::path::Path::new("/dev/null");

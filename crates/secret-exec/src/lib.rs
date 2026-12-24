@@ -4,6 +4,7 @@
 //! This crate decides nothing about permission. Callers say where to run.
 
 mod address;
+mod hide;
 mod host;
 mod output;
 mod run;

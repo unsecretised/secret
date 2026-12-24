@@ -17,6 +17,7 @@ mod notify;
 pub mod programs;
 mod run;
 pub mod schedules;
+pub mod secrets;
 pub mod services;
 mod settings;
 pub mod shares;
@@ -33,6 +34,7 @@ pub use custom::{NewCustomTool, save as save_custom_tool};
 pub use mcp::{McpServers, McpTool, NewMcpServer};
 pub use programs::Programs;
 pub use schedules::{NewSchedule, When};
+pub use secrets::NewSecret;
 pub use skills::{NewSkill, available as available_skills, save as save_skill};
 pub use tangled::Tangled;
 pub use tunnel::Tunnel;
@@ -44,6 +46,7 @@ use std::sync::Arc;
 
 use jsonschema::Validator;
 use secret_db::execution::{self as store, CustomTool, ToolPolicy};
+use secret_db::secrets::Secret;
 use secret_db::{DbError, PgPool, begin};
 use secret_files::Files;
 use secret_memory::{MemoryError, MemoryService, Space};
@@ -225,6 +228,7 @@ pub struct Offer {
     /// There are too many to list these.
     pub hidden: Vec<McpTool>,
     rules: Vec<ToolPolicy>,
+    secrets: Vec<Secret>,
 }
 
 /// What came of a call.
@@ -401,6 +405,7 @@ impl Toolbox {
             None => Vec::new(),
         };
         drop(tx);
+        let secrets = secrets::visible(ctx).await?;
         let servers = mcp::visible(ctx).await?;
         let mail = email::is_used(ctx).await?;
         let browser = self.0.browsers.works(ctx).await;
@@ -447,6 +452,11 @@ impl Toolbox {
             let more = format!(" {} are hidden, from: {}.", hidden.len(), from.join(", "));
             search.description.push_str(&more);
         }
+        for spec in &mut specs {
+            if secrets::USERS.contains(&spec.name.as_str()) {
+                spec.description.push_str(&secrets::describe(&secrets));
+            }
+        }
         specs.extend(mcp.iter().map(|t| t.spec.clone()));
         // A profile with a list of tools gets only custom ones made for it.
         let custom = custom.into_iter().filter(|t| {
@@ -467,6 +477,7 @@ impl Toolbox {
             mcp: mcp.into_iter().map(|t| (t.spec.name.clone(), t)).collect(),
             hidden,
             rules,
+            secrets,
         })
     }
 
@@ -510,7 +521,7 @@ impl Toolbox {
         let arguments: Value = serde_json::from_str(arguments)
             .map_err(|e| ToolError::Said(format!("The arguments are not valid JSON: {e}")))?;
         let built_in = self.0.tools.iter().find(|(tool, ..)| tool.name == name);
-        let (kind, check) = match (built_in, offer.custom.get(name)) {
+        let (kind, mut check) = match (built_in, offer.custom.get(name)) {
             (Some((tool, _, validator)), _) => {
                 check_arguments(validator, &arguments)?;
                 if name == ask::NAME {
@@ -532,6 +543,12 @@ impl Toolbox {
             }
             (None, None) => unreachable!("every offered tool is one of these"),
         };
+        let wanted = match &kind {
+            Kind::BuiltIn(tool) if tool.runs_code => secrets::named(&arguments),
+            Kind::Custom(tool) => tool.secrets.clone(),
+            _ => Vec::new(),
+        };
+        secrets::check(&offer.secrets, &wanted, &mut check)?;
         let ask = check.always_ask || policy(&offer.rules, name, check.default) != Policy::Allow;
         Ok(Prepared {
             questions: (name == ask::NAME).then(|| arguments["questions"].clone()),
@@ -558,7 +575,9 @@ impl Toolbox {
                 (tool.spec.name.as_str(), result)
             }
             Kind::Custom(tool) => {
-                let result = run::run_custom(&ctx, &tool.name, &tool.code, &call.arguments).await;
+                let (code, secrets) = (&tool.code, &tool.secrets);
+                let result =
+                    run::run_custom(&ctx, &tool.name, code, secrets, &call.arguments).await;
                 (tool.name.as_str(), result)
             }
         };
@@ -570,7 +589,7 @@ impl Toolbox {
     pub async fn test(&self, ctx: &ToolContext, tool: &CustomTool, arguments: &Value) -> Outcome {
         let checked = custom::validator(&tool.parameters);
         let result = match checked.and_then(|v| check_arguments(&v, arguments)) {
-            Ok(()) => run::run_custom(ctx, &tool.name, &tool.code, arguments).await,
+            Ok(()) => run::run_custom(ctx, &tool.name, &tool.code, &tool.secrets, arguments).await,
             Err(error) => Err(error),
         };
         (ctx.changed)();

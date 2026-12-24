@@ -4,7 +4,7 @@
 use secret_core::Decision;
 use secret_db::execution::Approval;
 use secret_exec::Sandboxes;
-use secret_tools::{NewCustomTool, Policy};
+use secret_tools::{NewCustomTool, NewSecret, Policy};
 
 use super::*;
 
@@ -229,6 +229,7 @@ async fn an_approval_holds_only_for_what_was_shown() {
         description: "Greets.".into(),
         parameters: json!({ "type": "object", "properties": { "who": { "type": "string" } }, "required": ["who"] }),
         code: code.into(),
+        secrets: Vec::new(),
         profile_id: None,
         by_agent: false,
     };
@@ -596,4 +597,91 @@ async fn a_question_pauses_the_chat_until_it_is_answered() {
     assert!(last_body(&w.detail(&w.bob, &run).await).contains("chose not to answer"));
     let again = w.engine.answer_question(&w.bob, id, None).await;
     assert!(matches!(again, Err(CoreError::Decided)));
+}
+
+#[tokio::test]
+async fn code_gets_secrets_that_nobody_else_sees() {
+    const VALUE: &str = "tr0ub4dor-and-3";
+    let w = World::new(&["caller"], Some(4)).await;
+    let save = async |allow: bool, value: Option<&str>| {
+        let new = NewSecret {
+            name: "SITE_KEY".into(),
+            value: value.map(Into::into),
+            description: "for the site".into(),
+            allow,
+            profile_id: None,
+        };
+        w.engine.save_secret(&w.ann, new).await
+    };
+    assert!(save(false, None).await.is_err(), "there is none to keep");
+    assert!(save(false, Some("short")).await.is_err());
+    save(false, Some(VALUE)).await.unwrap();
+    w.allow(&w.ann, "run_command").await;
+    w.allow(&w.ann, "run_python").await;
+
+    // A rule for the tool is not one for the secret.
+    let check = format!(
+        "[ \"$SITE_KEY\" = {} ] && echo same; echo \"<$SITE_KEY>\"",
+        "tr0ub4dor-'and-3'"
+    );
+    let command = call(
+        "run_command",
+        json!({ "command": check, "secrets": ["SITE_KEY"] }),
+    );
+    let run = w.ask(&w.ann, &command).await;
+    let asked = w.asked(&w.ann, &run).await;
+    assert!(asked[0].reason.contains("SITE_KEY"), "{}", asked[0].reason);
+    w.engine.decide(&w.ann, asked[0].id, yes()).await.unwrap();
+    let events = w.follow(&w.ann, &run).await;
+    let body = last_body(&w.detail(&w.ann, &run).await);
+    assert!(body.contains("same\n<[hidden]>\n[Exit code 0]"), "{body}");
+    assert!(events.iter().all(|e| !e.data.to_string().contains(VALUE)));
+    for file in std::fs::read_dir(w.data.path().join("commands")).unwrap() {
+        let saved = std::fs::read_to_string(file.unwrap().path()).unwrap();
+        assert!(!saved.contains(VALUE), "{saved}");
+    }
+
+    // Once it is allowed, the tool's rule decides. The value is kept.
+    let stored = save(true, None).await.unwrap();
+    assert!(!String::from_utf8_lossy(&stored.value).contains(VALUE));
+    let code = "import os; print(len(os.environ['SITE_KEY']), os.environ['SITE_KEY'])";
+    let python = call(
+        "run_python",
+        json!({ "code": code, "secrets": ["SITE_KEY"] }),
+    );
+    let body = w.result(&w.ann, &python).await;
+    assert!(body.contains("15 [hidden]\n[Exit code 0]"), "{body}");
+
+    // Nobody gets it without asking for it, or from someone else.
+    let without = w.result(&w.ann, &shell("echo \"<$SITE_KEY>\"")).await;
+    assert!(without.contains("<>\n[Exit code 0]"), "{without}");
+    let other = w.result(&w.bob, &python).await;
+    assert!(
+        other.contains("There is no secret named SITE_KEY"),
+        "{other}"
+    );
+
+    // A custom tool says which it needs when it is saved.
+    let tool = NewCustomTool {
+        name: "sign".into(),
+        description: "Signs.".into(),
+        parameters: json!({ "type": "object", "properties": {} }),
+        code: "import os\ndef run(): return 'by ' + os.environ['SITE_KEY']".into(),
+        secrets: vec!["SITE_KEY".into()],
+        profile_id: None,
+        by_agent: false,
+    };
+    w.engine.save_custom_tool(&w.ann, tool).await.unwrap();
+    w.allow(&w.ann, "sign").await;
+    let sign = call("sign", json!({}));
+    let body = w.result(&w.ann, &sign).await;
+    assert!(body.contains("by [hidden]\n[Exit code 0]"), "{body}");
+    save(false, None).await.unwrap();
+    let run = w.ask(&w.ann, &sign).await;
+    assert_eq!(w.asked(&w.ann, &run).await.len(), 1);
+
+    w.engine.delete_secret(&w.ann, "SITE_KEY").await.unwrap();
+    assert!(w.engine.secrets(&w.ann).await.unwrap().is_empty());
+    let gone = w.result(&w.ann, &python).await;
+    assert!(gone.contains("There is no secret named"), "{gone}");
 }

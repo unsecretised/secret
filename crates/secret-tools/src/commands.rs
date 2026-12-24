@@ -19,7 +19,7 @@ use time::OffsetDateTime;
 use tokio::sync::{Notify, oneshot, watch};
 use uuid::Uuid;
 
-use crate::{ToolContext, ToolError};
+use crate::{ToolContext, ToolError, secrets};
 
 /// Commands one user may have going at the same time.
 const MAX_RUNNING: usize = 20;
@@ -68,6 +68,8 @@ pub struct NewCommand {
     /// See [`Job::keep_newest`].
     pub keep_newest: bool,
     pub env: BTreeMap<String, String>,
+    /// Names of the user's secrets, which it gets as environment variables.
+    pub secrets: Vec<String>,
     /// The command is spoken with. It cannot use tools itself.
     pub talk: Option<Talk>,
     /// The command may use the tools of the chat.
@@ -261,7 +263,10 @@ impl Commands {
         let output_limit = number(keys::MAX_OUTPUT) << 20;
 
         let folder = self.user_folder(user_id);
+        let secrets = secrets::open(ctx, &new.secrets).await?;
+        let hide = secrets.values().cloned().collect();
         let mut env = new.env;
+        env.extend(secrets);
         let directory = match ctx.place {
             Place::Host => {
                 let files = folder.join("files");
@@ -293,6 +298,7 @@ impl Commands {
                 && ctx.place == Place::Sandbox,
             talks: new.talk.is_some(),
             keep_newest: new.keep_newest,
+            hide,
         };
 
         let command = Command {
@@ -335,7 +341,7 @@ impl Commands {
             };
             running.insert(command.id, entry);
         }
-        if let Err(error) = self.record(ctx, &command).await {
+        if let Err(error) = self.record(ctx, &command, &new.secrets).await {
             self.forget(command.id);
             return Err(error.into());
         }
@@ -380,12 +386,21 @@ impl Commands {
         Ok((command, done))
     }
 
-    async fn record(&self, ctx: &ToolContext, command: &Command) -> Result<(), DbError> {
+    async fn record(
+        &self,
+        ctx: &ToolContext,
+        command: &Command,
+        secrets: &[String],
+    ) -> Result<(), DbError> {
         let mut tx = begin(&self.0.pool, &ctx.actor).await?;
         store::add_command(&mut tx, command).await?;
         if ctx.place == Place::Host {
             let text: String = command.command.chars().take(4000).collect();
-            let detail = json!({ "tool": command.tool, "command": text, "chat_id": ctx.chat_id });
+            let mut detail =
+                json!({ "tool": command.tool, "command": text, "chat_id": ctx.chat_id });
+            if !secrets.is_empty() {
+                detail["secrets"] = json!(secrets);
+            }
             audit::record(
                 &mut tx,
                 &ctx.actor,

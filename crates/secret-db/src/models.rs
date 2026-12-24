@@ -85,6 +85,7 @@ pub async fn any_sealed(conn: &mut PgConnection) -> Result<bool> {
              OR EXISTS (SELECT 1 FROM mcp_servers WHERE secrets IS NOT NULL OR sign_in IS NOT NULL)
              OR EXISTS (SELECT 1 FROM webhooks WHERE secret IS NOT NULL)
              OR EXISTS (SELECT 1 FROM services WHERE env IS NOT NULL)
+             OR EXISTS (SELECT 1 FROM secrets)
              OR EXISTS (SELECT 1 FROM server_secrets)",
     );
     Ok(query.fetch_one(conn).await?)

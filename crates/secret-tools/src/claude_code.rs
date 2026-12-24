@@ -97,6 +97,7 @@ async fn delegate(ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
         background: true,
         seconds: None,
         keep_newest: false,
+        secrets: Vec::new(),
         env: BTreeMap::from([
             (
                 "CLAUDE_PROGRAM".into(),

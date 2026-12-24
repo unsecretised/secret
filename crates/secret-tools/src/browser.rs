@@ -125,6 +125,7 @@ impl Browsers {
             talk: Some(Talk { input, output }),
             uses_tools: false,
             keep_newest: false,
+            secrets: Vec::new(),
         };
         // It outlives the chat it was started for.
         let ctx = ToolContext {
@@ -242,6 +243,7 @@ impl Browsers {
             talk: None,
             uses_tools: true,
             keep_newest: false,
+            secrets: Vec::new(),
         };
         let ctx = ToolContext {
             place: Place::Sandbox,

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{Check, Tool, ToolContext, ToolError, Toolbox, arguments};
+use crate::{Check, Tool, ToolContext, ToolError, Toolbox, arguments, secrets};
 
 /// Each one takes room in every prompt.
 const MAX_TOOLS: usize = 50;
@@ -21,6 +21,8 @@ pub struct NewCustomTool {
     pub parameters: Value,
     /// Defines `run`, which gets the arguments by name.
     pub code: String,
+    /// Names of the user's secrets that it is given.
+    pub secrets: Vec<String>,
     /// `None` offers it in every chat.
     pub profile_id: Option<Uuid>,
     pub by_agent: bool,
@@ -65,6 +67,12 @@ pub async fn save(
         return said("code must define a function named run, in at most 200,000 characters");
     }
     validator(&new.parameters)?;
+    if new.secrets.len() > secrets::MAX_USED {
+        return said("a tool can use at most 20 secrets");
+    }
+    for name in &new.secrets {
+        secrets::check_name(name)?;
+    }
 
     let user_id = actor.user_id.expect("custom tools belong to users");
     let mut tool = CustomTool {
@@ -77,6 +85,7 @@ pub async fn save(
         description: new.description,
         parameters: new.parameters,
         code: new.code,
+        secrets: new.secrets,
         author: if new.by_agent { "agent" } else { "user" }.into(),
         created_at: OffsetDateTime::now_utc(),
     };
@@ -110,6 +119,7 @@ pub fn tools() -> Vec<Tool> {
                 "description": { "type": "string", "description": "What it does and when to use it." },
                 "parameters": { "type": "object", "description": "JSON Schema of the arguments: {\"type\": \"object\", \"properties\": {...}, \"required\": [...]}" },
                 "code": { "type": "string", "description": "Must define run(...), which gets the arguments by name and returns the answer. Works like run_python." },
+                "secrets": secrets::property(),
                 "everywhere": { "type": "boolean", "description": "Offer it in all profiles, not only this one." },
             }),
             required: &["name", "description", "parameters", "code"],
@@ -165,6 +175,8 @@ async fn create(ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
         parameters: Value,
         code: String,
         #[serde(default)]
+        secrets: Vec<String>,
+        #[serde(default)]
         everywhere: bool,
     }
     let args: Args = arguments(args)?;
@@ -179,6 +191,7 @@ async fn create(ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
         description: args.description,
         parameters: args.parameters,
         code: args.code,
+        secrets: args.secrets,
         profile_id,
         by_agent: true,
     };
@@ -198,7 +211,7 @@ async fn read(ctx: &ToolContext, args: Value) -> Result<String, ToolError> {
         let t = find(ctx, &name).await?;
         let about = json!({
             "name": t.name, "version": t.version, "enabled": t.enabled,
-            "description": t.description, "parameters": t.parameters,
+            "description": t.description, "parameters": t.parameters, "secrets": t.secrets,
         });
         return Ok(format!("{about}\n\n{}", t.code));
     }

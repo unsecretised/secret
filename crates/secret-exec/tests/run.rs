@@ -107,6 +107,7 @@ fn job(command: &str) -> Job {
         internet: true,
         talks: false,
         keep_newest: false,
+        hide: Vec::new(),
     }
 }
 

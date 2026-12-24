@@ -612,6 +612,8 @@ pub struct CustomToolView {
     #[schema(value_type = Object)]
     parameters: Value,
     code: String,
+    /// Names of the secrets it is given.
+    secrets: Vec<String>,
     /// Who wrote this version: `user` or `agent`.
     author: String,
     /// When this version was saved.
@@ -629,6 +631,7 @@ impl From<CustomTool> for CustomToolView {
             description: t.description,
             parameters: t.parameters,
             code: t.code,
+            secrets: t.secrets,
             author: t.author,
             created_at: t.created_at,
         }
@@ -692,6 +695,9 @@ pub struct SaveToolBody {
     parameters: Value,
     /// Python that defines `run`, which gets the arguments by name.
     code: String,
+    /// Names of your secrets that it is given as environment variables.
+    #[serde(default)]
+    secrets: Vec<String>,
     /// Offer it only in this profile. Cannot be changed later.
     profile_id: Option<Uuid>,
 }
@@ -712,6 +718,7 @@ async fn save_custom_tool(
         description: body.description,
         parameters: body.parameters,
         code: body.code,
+        secrets: body.secrets,
         profile_id: body.profile_id,
         by_agent: false,
     };

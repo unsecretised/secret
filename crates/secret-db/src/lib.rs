@@ -15,6 +15,7 @@ pub mod profiles;
 pub mod questions;
 pub mod runs;
 pub mod schedules;
+pub mod secrets;
 pub mod services;
 pub mod settings;
 pub mod shares;

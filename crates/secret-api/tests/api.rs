@@ -461,6 +461,8 @@ async fn a_person_can_sign_up_be_approved_and_manage_their_account() {
         ("POST", "/v1/recovery-codes"),
         ("GET", "/v1/sessions"),
         ("POST", "/v1/api-tokens"),
+        ("PUT", "/v1/secrets/SITE_KEY"),
+        ("DELETE", "/v1/secrets/SITE_KEY"),
     ] {
         let body = Some(json!({ "name": "x", "scopes": ["settings.read"] }));
         let (status, error) = as_user(&app, token, method, path, body).await;
@@ -1730,4 +1732,33 @@ async fn chat_with(db: &TestDb, text: &str) -> Uuid {
         .unwrap();
     tx.commit().await.unwrap();
     chat
+}
+
+#[tokio::test]
+async fn secrets_are_kept_but_never_shown() {
+    let db = TestDb::new().await;
+    let app = dev_app(&db).await;
+    let path = "/v1/secrets/SITE_KEY";
+    let body = json!({ "value": "hidden-value", "description": "for the site" });
+    let (status, saved) = call(&app, "PUT", path, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["allow"], json!(false));
+    let (status, _) = call(&app, "PUT", path, Some(json!({ "allow": true }))).await;
+    assert_eq!(status, StatusCode::OK, "the value may be left out");
+    let (_, list) = call(&app, "GET", "/v1/secrets", None).await;
+    assert_eq!(list["items"][0]["allow"], json!(true));
+    assert!(!(saved.to_string() + &list.to_string()).contains("hidden-value"));
+    for (name, value) in [
+        ("SITE_KEY", "short"),
+        ("PATH", "long enough"),
+        ("lower", "long enough"),
+    ] {
+        let body = Some(json!({ "value": value }));
+        let (status, _) = call(&app, "PUT", &format!("/v1/secrets/{name}"), body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{name}");
+    }
+    let gone = call_any(&app, "DELETE", path, None).await;
+    assert_eq!(gone.0, StatusCode::NO_CONTENT);
+    let again = call_any(&app, "DELETE", path, None).await;
+    assert_eq!(again.0, StatusCode::NOT_FOUND);
 }

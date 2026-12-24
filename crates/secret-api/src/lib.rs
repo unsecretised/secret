@@ -20,6 +20,7 @@ mod pages;
 mod profiles;
 mod runs;
 mod schedules;
+mod secrets;
 mod server;
 mod services;
 mod settings;
@@ -90,6 +91,7 @@ pub fn router(state: AppState) -> Router {
         .merge(account::routes())
         .merge(users::routes())
         .merge(settings::routes())
+        .merge(secrets::routes())
         .merge(models::routes())
         .merge(chats::routes())
         .merge(runs::routes())

@@ -333,6 +333,8 @@ pub struct CustomTool {
     pub description: String,
     pub parameters: Value,
     pub code: String,
+    /// Names of those it is given.
+    pub secrets: Vec<String>,
     /// Of this version: `user` or `agent`.
     pub author: String,
     pub created_at: OffsetDateTime,
@@ -342,7 +344,7 @@ macro_rules! select_tools {
     ($clause:literal) => {
         concat!(
             "SELECT t.id, t.user_id, t.profile_id, t.name, t.enabled, v.version, v.description,
-                    v.parameters, v.code, v.author, v.created_at
+                    v.parameters, v.code, v.secrets, v.author, v.created_at
              FROM custom_tools t JOIN custom_tool_versions v ON v.tool_id = t.id WHERE t.user_id = $1 AND ",
             $clause
         )
@@ -403,8 +405,8 @@ pub async fn save_custom_tool(conn: &mut PgConnection, t: &CustomTool) -> Result
     .fetch_one(&mut *conn)
     .await?;
     sqlx::query(
-        "INSERT INTO custom_tool_versions (tool_id, version, user_id, description, parameters, code, author)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO custom_tool_versions (tool_id, version, user_id, description, parameters, code, author, secrets)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(id)
     .bind(version)
@@ -413,6 +415,7 @@ pub async fn save_custom_tool(conn: &mut PgConnection, t: &CustomTool) -> Result
     .bind(&t.parameters)
     .bind(&t.code)
     .bind(&t.author)
+    .bind(&t.secrets)
     .execute(&mut *conn)
     .await?;
     drop_allowances(conn, t.user_id, &t.name).await?;

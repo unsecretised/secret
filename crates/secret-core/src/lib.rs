@@ -15,6 +15,7 @@ mod integrations;
 mod mcp;
 mod notifications;
 mod parts;
+mod secrets;
 mod services;
 mod shares;
 mod stream;

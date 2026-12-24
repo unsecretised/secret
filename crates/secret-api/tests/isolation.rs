@@ -59,6 +59,7 @@ INSERT INTO artifacts (id, user_id, name, media_type, version, size_bytes) VALUE
 INSERT INTO artifact_versions (artifact_id, version, user_id, size_bytes, sha256, author) VALUES ('{artifact}', 1, $1, 8, '{t}', 'user');
 INSERT INTO skills (user_id, name, description, body, enabled, author) VALUES ($1, '{t}', '{t}', '{t}', true, 'user');
 INSERT INTO mcp_servers (id, user_id, name, enabled, url, policy, tools) VALUES ('{mcp}', $1, '{t}', false, 'http://127.0.0.1:9/{t}', 'ask', '[]');
+INSERT INTO secrets (id, user_id, name, description, value) VALUES ('{secret}', $1, '{t}', '{t}', 'x');
 INSERT INTO email_addresses (user_id, token_hash) VALUES ($1, '{t}');
 INSERT INTO emails (id, user_id, sender, recipients, subject, received_at, size_bytes, attachments, body, sha256, raw) VALUES ('{email}', $1, '{t}', '{t}', '{t}', now(), 1, 0, '{t}', '{t}', 'Subject: {t}');
 INSERT INTO schedules (id, user_id, name, cron, time_zone, text, answer, missed, overlap, enabled, permissions) VALUES ('{schedule}', $1, '{t}', '0 0 1 1 *', 'UTC', '{t}', true, 'run', 'skip', false, '{}');

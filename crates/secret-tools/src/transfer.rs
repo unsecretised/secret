@@ -158,6 +158,7 @@ impl Commands {
             internet: false,
             talks: false,
             keep_newest: false,
+            hide: Vec::new(),
         };
         make_folder(output.parent().expect("has a folder")).map_err(internal)?;
         let (_keep, stop) = watch::channel(false);

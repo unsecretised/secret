@@ -133,6 +133,20 @@ When a background command ends, the chat continues by itself with the result, at
 
 In Python, `import secret` gives the assistant's other tools as functions, with the same rules. Each user has their own Python environment, which keeps installed packages.
 
+### Secrets for code
+
+Commands, Python, and custom tools can use API keys that the assistant never sees:
+
+```sh
+curl -s -X PUT localhost:8420/v1/secrets/GITHUB_TOKEN -H 'content-type: application/json' -d '{"value":"...","description":"Read-only, for my repositories"}'
+curl -s localhost:8420/v1/secrets                     # names, never values
+curl -s -X DELETE localhost:8420/v1/secrets/GITHUB_TOKEN
+```
+
+The assistant is told the names and descriptions. A call names the secrets it needs, and gets them as environment variables. You are asked each time, whatever the rule for the tool, unless you save the secret with `"allow":true`. Leave out `value` to change the rest. With `profile_id`, only that profile can use it. API tokens cannot add or change secrets.
+
+Values are encrypted like API keys, and replaced by `[hidden]` in saved output. That only catches exact copies: code that has a secret can still change it, save it, or send it somewhere, so read what you approve, and allow only secrets that can do little harm.
+
 ## Files
 
 Artifacts are files that you or the assistant made. Earlier versions are kept.

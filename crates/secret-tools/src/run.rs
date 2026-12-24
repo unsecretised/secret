@@ -49,13 +49,14 @@ pub fn tools() -> Vec<Tool> {
     let background = json!({ "type": "boolean", "description": "Do not wait for it. You are told when it ends, so do not check on it in a loop." });
     let seconds = json!({ "type": "integer", "minimum": 1, "maximum": 3600, "description": "Stop it after this long. Not for the background." });
     let directory = json!({ "type": "string", "minLength": 1, "description": "Where to run it. Leave out for your own folder, which keeps its files between commands." });
+    let secrets = crate::secrets::property();
     vec![
         Tool {
             name: "run_command",
             description: "Run a shell command and return its output and exit code. It gets no input, so avoid interactive programs.",
             properties: json!({
                 "command": { "type": "string", "minLength": 1, "maxLength": 100_000 },
-                "background": background, "timeout_seconds": seconds, "directory": directory,
+                "background": background, "timeout_seconds": seconds, "directory": directory, "secrets": secrets,
             }),
             required: &["command"],
             uses_memory: false,
@@ -69,7 +70,7 @@ pub fn tools() -> Vec<Tool> {
             properties: json!({
                 "code": { "type": "string", "minLength": 1, "maxLength": 1_000_000 },
                 "packages": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9][^\\s]*$", "maxLength": 200 }, "description": "Packages from PyPI to install first. They stay installed." },
-                "background": background, "timeout_seconds": seconds, "directory": directory,
+                "background": background, "timeout_seconds": seconds, "directory": directory, "secrets": secrets,
             }),
             required: &["code"],
             uses_memory: false,
@@ -119,6 +120,8 @@ struct How {
     background: bool,
     timeout_seconds: Option<u64>,
     directory: Option<String>,
+    #[serde(default)]
+    secrets: Vec<String>,
 }
 
 async fn finish(ctx: &ToolContext, new: NewCommand) -> Result<String, ToolError> {
@@ -159,6 +162,7 @@ async fn run_command(ctx: &ToolContext, args: Value) -> Result<String, ToolError
         talk: None,
         uses_tools: true,
         keep_newest: false,
+        secrets: how.secrets,
     };
     finish(ctx, new).await
 }
@@ -194,6 +198,7 @@ async fn run_python(ctx: &ToolContext, args: Value) -> Result<String, ToolError>
         talk: None,
         uses_tools: true,
         keep_newest: false,
+        secrets: how.secrets,
     };
     finish(ctx, new).await
 }
@@ -203,6 +208,7 @@ pub async fn run_custom(
     ctx: &ToolContext,
     name: &str,
     code: &str,
+    secrets: &[String],
     args: &Value,
 ) -> Result<String, ToolError> {
     let new = NewCommand {
@@ -222,6 +228,7 @@ pub async fn run_custom(
         talk: None,
         uses_tools: true,
         keep_newest: false,
+        secrets: secrets.to_vec(),
     };
     finish(ctx, new).await
 }
@@ -250,6 +257,7 @@ pub(crate) async fn run_handler(
         talk: None,
         uses_tools: true,
         keep_newest: false,
+        secrets: Vec::new(),
     };
     let commands = ctx.tools.commands();
     let done = commands.run(ctx, new).await?;
