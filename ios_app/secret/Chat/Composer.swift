@@ -5,7 +5,11 @@ import UniformTypeIdentifiers
 struct Composer: View {
     @Bindable var store: ChatStore
     @Environment(AppModel.self) private var app
+    #if os(macOS)
+    @State private var focusRequests = 0
+    #else
     @FocusState private var isFocused: Bool
+    #endif
     @State private var photos: [PhotosPickerItem] = []
     @State private var isPickingPhotos = false
     @State private var isPickingFiles = false
@@ -33,22 +37,8 @@ struct Composer: View {
             if let menu { SlashPicker(menu: menu, highlight: highlight) { pick($0, menu) } }
             if voice.store === store, dictation.isReplying || (dictation.isActive && !voice.writesToBox) { SpeakingStatus() }
             if let notice = store.notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
-            TextField(placeholder.isEmpty ? "Message" : placeholder, text: $store.text, axis: .vertical)
-                .textFieldStyle(.plain)
-                .lineLimit(1...10)
-                .focused($isFocused)
-                .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape], phases: .down) { move($0.key) }
+            input
                 .onChange(of: store.text) { highlight = 0 }
-                #if os(macOS)
-                .onKeyPress(keys: [.return], phases: .down) { press in
-                    // Return sends; with Shift or Option it starts a new line.
-                    if press.modifiers.isEmpty {
-                        send()
-                        return .handled
-                    }
-                    return .ignored
-                }
-                #endif
             HStack(spacing: 14) {
                 addMenu
                 modelMenu
@@ -68,7 +58,7 @@ struct Composer: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
-        .onAppear { if store.id == nil { isFocused = true } }
+        .onAppear { if store.id == nil { focus() } }
         .photosPicker(isPresented: $isPickingPhotos, selection: $photos, maxSelectionCount: 20, matching: .images)
         .onChange(of: photos) { _, items in
             guard !items.isEmpty else { return }
@@ -96,6 +86,31 @@ struct Composer: View {
             get: { voice.store === store && app.voiceRequest == nil ? dictation.error : nil }, set: { dictation.error = $0 }))
     }
 
+    @ViewBuilder private var input: some View {
+        let prompt = placeholder.isEmpty ? "Message" : placeholder
+        #if os(macOS)
+        // The editor scrolls and fills its space. Hidden text gives it its height.
+        Text(store.text.isEmpty || store.text.hasSuffix("\n") ? store.text + " " : store.text)
+            .lineLimit(1...10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .hidden()
+            .overlay(alignment: .topLeading) {
+                if store.text.isEmpty { Text(prompt).foregroundStyle(.tertiary).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
+            }
+            .overlay {
+                MessageEditor(
+                    text: $store.text, label: prompt, focusRequests: focusRequests, move: { move($0) == .handled }, send: send,
+                    attach: { $0.forEach { store.attach($0) } })
+            }
+        #else
+        TextField(prompt, text: $store.text, axis: .vertical)
+            .textFieldStyle(.plain)
+            .lineLimit(1...10)
+            .focused($isFocused)
+            .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape], phases: .down) { move($0.key) }
+        #endif
+    }
+
     private func send() {
         if isDictating { voice.silence() }
         if let menu, menu.options.indices.contains(highlight) { return pick(menu.options[highlight], menu) }
@@ -105,7 +120,15 @@ struct Composer: View {
 
     private func pick(_ option: SlashOption, _ menu: SlashMenu) {
         commands.pick(option, menu.token)
+        focus()
+    }
+
+    private func focus() {
+        #if os(macOS)
+        focusRequests += 1
+        #else
         isFocused = true
+        #endif
     }
 
     /// Chooses a command with the keyboard.
