@@ -48,12 +48,15 @@ struct MessageView: View {
     private var answer: some View {
         let outputs = Dictionary(
             parts.filter { $0.type == "tool_output" }.compactMap { part in part.id.map { ($0, part) } }, uniquingKeysWith: { $1 })
+        let files = madeFiles
         return VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
                 switch part.type {
                 case "text": MarkdownView(text: part.text ?? "").equatable()
                 case "thinking": ThinkingView(text: part.text ?? "", isActive: live != nil && index == parts.count - 1)
-                case "tool_call": ToolCallView(call: part, output: part.id.flatMap { outputs[$0] }, isLive: live != nil, chatID: store.id)
+                case "tool_call":
+                    ToolCallView(call: part, output: part.id.flatMap { outputs[$0] }, isLive: live != nil, chatID: store.id)
+                    ForEach(part.id.flatMap { files[$0] } ?? [], id: \.self) { AttachmentView(part: $0, showsSave: true) }
                 case "attachment": AttachmentView(part: part)
                 case "notice": NoticeView(text: part.text ?? "")
                 default: EmptyView()
@@ -70,6 +73,18 @@ struct MessageView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// What each tool call made. A file that was changed again is only shown where it was changed last.
+    private var madeFiles: [String: [Part]] {
+        var seen = Set<String>()
+        var files: [String: [Part]] = [:]
+        for output in parts.reversed() {
+            guard let call = output.id else { continue }
+            let made = output.madeFiles.filter { seen.insert($0.id ?? "").inserted }
+            if !made.isEmpty { files[call] = made }
+        }
+        return files
     }
 
     private var problem: String? {
@@ -263,17 +278,43 @@ enum ToolArguments {
 /// A picture, or a file to open.
 struct AttachmentView: View {
     let part: Part
+    /// Shows a button to save a picture, not only the menu.
+    var showsSave = false
     @Environment(AppModel.self) private var app
     @State private var image: PlatformImage?
     @State private var preview: URL?
+    @State private var isSaving = false
+    @State private var isSaved = false
+    @State private var error: String?
+
+    private var path: String { "/v1/artifacts/\(part.id ?? "")/content" }
+    private var query: Query { ["version": part.version.map(String.init)] }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            file
+            #if os(iOS)
+            if showsSave, image != nil { saveButton.font(.subheadline).buttonStyle(.borderless) }
+            #endif
+        }
+        .quickLookPreview($preview)
+        .errorAlert($error)
+        .sensoryFeedback(.success, trigger: isSaved) { $1 }
+        .task(id: part.id) {
+            guard image == nil, part.id != nil, part.mediaType?.hasPrefix("image/") == true else { return }
+            image = (try? await app.api.data("GET", path, query)).flatMap(PlatformImage.init(data:))
+        }
+    }
+
+    private var file: some View {
         AsyncButton {
-            guard let id = part.id else { return }
-            preview = try await app.api.download("/v1/artifacts/\(id)/content", name: part.name ?? "file")
+            guard part.id != nil else { return }
+            preview = try await app.api.download(path, query, name: part.name ?? "file")
         } label: {
             if let image {
-                Image(platform: image).resizable().scaledToFit().frame(maxWidth: 260, maxHeight: 260).clipShape(.rect(cornerRadius: 14))
+                Image(platform: image).resizable().scaledToFit()
+                    .frame(maxWidth: showsSave ? 340 : 260, maxHeight: showsSave ? 340 : 260, alignment: .leading)
+                    .clipShape(.rect(cornerRadius: 14))
             } else {
                 Label(part.name ?? "File", systemImage: Files.icon(part.mediaType ?? ""))
                     .font(.callout).lineLimit(1).padding(.horizontal, 12).padding(.vertical, 9)
@@ -282,10 +323,28 @@ struct AttachmentView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(part.name ?? "File")
-        .quickLookPreview($preview)
-        .task(id: part.id) {
-            guard image == nil, let id = part.id, part.mediaType?.hasPrefix("image/") == true else { return }
-            image = (try? await app.api.data("GET", "/v1/artifacts/\(id)/content")).flatMap(PlatformImage.init(data:))
+        #if os(iOS)
+        .contextMenu { if image != nil { saveButton } }
+        #endif
+    }
+
+    #if os(iOS)
+    private var saveButton: some View {
+        Button(isSaved ? "Saved to Photos" : "Save to Photos", systemImage: isSaved ? "checkmark" : "square.and.arrow.down", action: save)
+            .disabled(isSaving || isSaved)
+    }
+
+    private func save() {
+        isSaving = true
+        Task {
+            do {
+                try await Photos.save(try await app.api.data("GET", path, query), name: part.name)
+                isSaved = true
+            } catch {
+                if !error.isCancellation { self.error = error.localizedDescription }
+            }
+            isSaving = false
         }
     }
+    #endif
 }

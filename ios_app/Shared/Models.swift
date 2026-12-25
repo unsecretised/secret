@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 // What the server returns. Fields keep the server's names, in camel case.
 // States and kinds stay strings, because the server may add more.
@@ -106,6 +107,33 @@ nonisolated struct Part: Decodable, Hashable, Sendable {
     var arguments: String? = nil
     var ok: Bool? = nil
     var mediaType: String? = nil
+    /// Of a file. The latest if nil.
+    var version: Int? = nil
+}
+
+nonisolated extension Part {
+    /// The files that a tool says it made or changed. The server only names them in the tool's output.
+    var madeFiles: [Part] {
+        guard type == "tool_output", ok != false, let text else { return [] }
+        if text.hasPrefix("Created ") || text.hasPrefix("Changed ") {
+            return text.split(separator: "\n").compactMap { line in
+                guard let start = line.firstIndex(of: "{"), let end = line.lastIndex(of: "}"), start < end,
+                      let file = JSON.parse(String(line[start...end])),
+                      let id = file["id"]?.string, UUID(uuidString: id) != nil,
+                      let name = file["name"]?.string, let mediaType = file["type"]?.string
+                else { return nil }
+                return Part(type: "attachment", id: id, name: name, mediaType: mediaType, version: file["version"]?.int)
+            }
+        }
+        // Pictures of web pages, and files from emails and MCP servers.
+        guard text.contains("as artifact ") else { return [] }
+        return text.split(separator: "\n").compactMap { line in
+            guard let match = line.wholeMatch(of: #/\[?Saved (?:a file )?as artifact ([0-9a-fA-F-]{36}) \((.+)\)\.\]?/#) else { return nil }
+            let name = String(match.2)
+            let type = UTType(filenameExtension: (name as NSString).pathExtension)?.preferredMIMEType
+            return Part(type: "attachment", id: String(match.1), name: name, mediaType: type, version: 1)
+        }
+    }
 }
 
 nonisolated struct Started: Decodable, Sendable { let chatId: String; let messageId, runId, userMessageId: String? }

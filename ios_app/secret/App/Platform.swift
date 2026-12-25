@@ -1,3 +1,6 @@
+#if os(iOS)
+import Photos
+#endif
 import SwiftUI
 import WidgetKit
 
@@ -27,6 +30,25 @@ enum Clipboard {
         #endif
     }
 }
+
+#if os(iOS)
+enum Photos {
+    private struct NotAllowed: LocalizedError {
+        var errorDescription: String? { "Secret may not add to Photos. Allow it in Settings › Apps › Secret › Photos." }
+    }
+
+    /// Adds a picture as it is, without converting it. Photos calls back on its own queue, so this must not be on the main actor.
+    @concurrent nonisolated static func save(_ picture: Data, name: String?) async throws {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else { throw NotAllowed() }
+        try await PHPhotoLibrary.shared().performChanges {
+            let options = PHAssetResourceCreationOptions()
+            options.originalFilename = name
+            PHAssetCreationRequest.forAsset().addResource(with: .photo, data: picture, options: options)
+        }
+    }
+}
+#endif
 
 enum Widgets {
     static func reload() { WidgetCenter.shared.reloadAllTimelines() }

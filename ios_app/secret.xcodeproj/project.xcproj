@@ -81,6 +81,7 @@
         "INFOPLIST_KEY_NSFaceIDUsageDescription": "To unlock the app and confirm approvals.",
         "INFOPLIST_KEY_NSLocalNetworkUsageDescription": "To connect to your server when it is on your own network.",
         "INFOPLIST_KEY_NSMicrophoneUsageDescription": "To write down what you say, and to let you interrupt spoken answers.",
+        "INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription": "To save pictures from your chats.",
         "INFOPLIST_KEY_NSSpeechRecognitionUsageDescription": "To write down what you say, on this device.",
         "INFOPLIST_KEY_NSSupportsLiveActivities": "YES",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",
