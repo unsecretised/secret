@@ -5,17 +5,18 @@ use std::io::{self, Read};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, bail};
 use clap::Args;
 use secret_db::bootstrap;
-use secret_settings::{SettingsService, keys};
+use secret_settings::{Registry, SettingsService, keys};
 use sha2::{Digest, Sha256};
 
+use crate::backup;
 use crate::database::{DEFAULT_ADMIN_URL, Database};
 use crate::service::ServiceManager;
-use crate::{backup, services};
 
 #[derive(Args)]
 pub struct UpdateArgs {
@@ -149,8 +150,15 @@ async fn prepare_and_swap(
 ) -> anyhow::Result<()> {
     let version = ask(new, &["--version"], db)?;
     println!("Updating to {version}, from {}.", env!("CARGO_PKG_VERSION"));
-    let (_, settings) = services(db).await?;
-    let pool = secret_db::connect(&db.app_url).await?;
+    let pool = secret_db::connect(&db.app_url)
+        .await
+        .context("could not connect to Postgres; try `secret doctor`")?;
+    if secret_db::pending_migrations(&pool).await? > 0 {
+        bail!("the database needs an update; run `secret migrate`");
+    }
+    // Of the same pool, as Postgres copies the database only once all
+    // connections to it are closed.
+    let settings = SettingsService::new(pool.clone(), Arc::new(Registry::builtin()));
     let saved = backup::make(db, &pool, &settings, None).await;
     let saved = saved.context("could not make a backup first, so nothing was changed")?;
     match &saved {
@@ -319,11 +327,12 @@ mod tests {
     struct Fake {
         target: PathBuf,
         running: Cell<bool>,
+        installed: bool,
     }
 
     impl ServiceManager for Fake {
         fn is_installed(&self) -> bool {
-            true
+            self.installed
         }
         fn install(&self, _: &Database) -> anyhow::Result<()> {
             unreachable!()
@@ -387,6 +396,7 @@ mod tests {
         let manager = Fake {
             target: target.clone(),
             running: Cell::new(true),
+            installed: true,
         };
         let update = async || {
             let swap = Swap {
@@ -423,6 +433,42 @@ mod tests {
         assert!(manager.running.get() && has_table("extra").await);
         assert!(bootstrap::exists(admin, &copy).await.unwrap());
         bootstrap::drop_database(admin, &copy).await.unwrap();
+    }
+
+    /// Postgres copies a database only if nobody is connected to it.
+    #[tokio::test]
+    async fn an_update_is_not_in_its_own_way() {
+        let test = TestDb::new().await;
+        test.app.close().await;
+        let folder = tempfile::tempdir().unwrap();
+        let (target, new) = (
+            folder.path().join("secret"),
+            folder.path().join("secret.new"),
+        );
+        let config = folder.path().join("config.json");
+        let db = Database::for_test(&test.app_url, &test.owner_url, config);
+        let admin = std::env::var("SECRET_TEST_ADMIN_URL");
+        let args = UpdateArgs {
+            file: new.clone(),
+            admin_url: admin.unwrap_or(DEFAULT_ADMIN_URL.into()),
+        };
+        let manager = Fake {
+            target: target.clone(),
+            running: Cell::new(false),
+            installed: false,
+        };
+        program(&target, "0", "echo old", "true");
+        program(&new, "1", "true", "true");
+        let done = prepare_and_swap(&args, &db, &manager, &target, &new).await;
+        let start = format!("{}_old_", db.name().unwrap());
+        let copies = bootstrap::names(&args.admin_url, &start).await.unwrap();
+        for copy in &copies {
+            bootstrap::drop_database(&args.admin_url, copy)
+                .await
+                .unwrap();
+        }
+        done.unwrap();
+        assert_eq!(copies.len(), 1);
     }
 
     #[test]

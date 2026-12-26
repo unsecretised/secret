@@ -282,12 +282,12 @@ struct IntegrationsView: View {
     }
 
     private func title(_ name: String) -> String {
-        ["github": "GitHub", "tangled": "Tangled", "claude_code": "Claude Code", "cloudflare_tunnel": "Cloudflare Tunnel", "push": "Push Notifications"][name] ?? name
+        ["github": "GitHub", "tangled": "Tangled", "claude_code": "Claude Code", "calendar": "Calendar", "reminders": "Reminders", "cloudflare_tunnel": "Cloudflare Tunnel", "push": "Push Notifications"][name] ?? name
     }
 
     private func icon(_ name: String) -> String {
         ["github": "chevron.left.forwardslash.chevron.right", "tangled": "point.topleft.down.to.point.bottomright.curvepath", "claude_code": "terminal",
-         "cloudflare_tunnel": "cloud", "push": "bell.badge"][name] ?? "puzzlepiece.extension"
+         "calendar": "calendar", "reminders": "checklist", "cloudflare_tunnel": "cloud", "push": "bell.badge"][name] ?? "puzzlepiece.extension"
     }
 
     private struct GitHubForm: View {

@@ -57,6 +57,16 @@ print(json.dumps({"status": 3, "event": event, "events": [event], "more": 2,
     "calendars": [{"id": "c1", "name": "Home"}]}))
 "#;
 
+/// The same for reminders.
+const REMINDERS: &str = r#"#!/usr/bin/python3
+import json, os, sys
+if os.path.exists(os.path.dirname(sys.argv[0]) + "/denied"): print('{"status": 2}'); sys.exit()
+asked = json.load(sys.stdin)
+reminder = {"id": "r1", "title": "Buy milk", "due": 1798133400, "notes": json.dumps(asked)}
+print(json.dumps({"status": 3, "reminder": reminder, "reminders": [reminder], "more": 2,
+    "lists": [{"id": "l1", "name": "Groceries"}]}))
+"#;
+
 const CONFIG: &str = "tunnel: abc\ncredentials-file: /x.json\n\ningress:\n  - hostname: a.example.com\n    service: http://localhost:1\n  - service: http_status:404\n";
 
 impl World {
@@ -303,6 +313,103 @@ async fn calendars_are_read_freely_and_changed_after_asking() {
     let said = w.result(&w.ann, &read(day)).await;
     assert!(said.contains("System Settings"), "{said}");
     let (available, _, why) = w.integration(&w.ann, "calendar").await;
+    assert!(!available && why.contains("System Settings"), "{why}");
+}
+
+#[tokio::test]
+async fn reminders_are_read_freely_and_changed_after_asking() {
+    let w = World::new(&["caller"], Some(4)).await;
+    w.program("osascript", REMINDERS).await;
+    let set = w.settings.set(
+        &w.ann,
+        &Target::SYSTEM,
+        "general.time_zone",
+        Some(json!("Europe/Berlin")),
+        true,
+    );
+    set.await.unwrap();
+    let read = call("read_reminders", json!({ "due_by": "2026-12-24" }));
+    let said = w.result(&w.ann, &read).await;
+    for part in [
+        "Groceries",
+        "Buy milk",
+        "2026-12-24T18:30+01:00",
+        "2 more",
+        r#"\"show\": \"open\""#,
+        r#"\"before\": 1798153200"#,
+        r#"\"day\": \"2026-12-24\""#,
+    ] {
+        assert!(said.contains(part), "{part} is not in {said}");
+    }
+
+    // One that is due at that very time is included.
+    let at = call("read_reminders", json!({ "due_by": "2026-12-24T18:30" }));
+    let said = w.result(&w.ann, &at).await;
+    assert!(said.contains(r#"\"before\": 1798133401"#), "{said}");
+
+    let reminder = json!({ "id": "r1", "title": "Buy milk", "due": "2026-12-24T18:30+01:00" });
+    for (good, parts) in [
+        (
+            json!({ "action": "create", "title": "x", "list": "Groceries", "due": "2026-12-25" }),
+            [
+                "Created:",
+                r#"\"list\": \"Groceries\""#,
+                r#"\"due\": \"2026-12-25\""#,
+            ],
+        ),
+        (
+            json!({ "action": "update", "reminder": reminder, "due": "" }),
+            ["It is now:", r#"\"due\": \"\""#, r#"\"due\": 1798133400"#],
+        ),
+        (
+            json!({ "action": "complete", "reminder": reminder }),
+            [
+                "Marked as completed:",
+                r#"\"action\": \"complete\""#,
+                r#"\"id\": \"r1\""#,
+            ],
+        ),
+        (
+            json!({ "action": "delete", "reminder": reminder }),
+            ["Deleted:", r#"\"action\": \"delete\""#, r#"\"id\": \"r1\""#],
+        ),
+    ] {
+        let said = w.approved("change_reminder", good).await;
+        for part in parts {
+            assert!(said.contains(part), "{part} is not in {said}");
+        }
+    }
+    let repeat = json!({ "every": "day" });
+    for (bad, why) in [
+        (json!({ "action": "create" }), "needs title"),
+        (
+            json!({ "action": "create", "title": "x", "repeat": repeat }),
+            "needs due",
+        ),
+        (json!({ "action": "complete" }), "needs reminder"),
+        (
+            json!({ "action": "update", "reminder": reminder }),
+            "needs something",
+        ),
+        (
+            json!({ "action": "complete", "reminder": reminder, "notes": "x" }),
+            "does not take notes",
+        ),
+    ] {
+        let said = w.approved("change_reminder", bad).await;
+        assert!(said.contains(why), "{said}");
+    }
+    assert!(w.integration(&w.ann, "reminders").await.0);
+
+    // They belong to the owner of this machine.
+    let said = w.result(&w.bob, &read).await;
+    assert!(said.contains("There is no tool named"), "{said}");
+    assert!(!w.integration(&w.bob, "reminders").await.0);
+
+    w.program("denied", "").await;
+    let said = w.result(&w.ann, &read).await;
+    assert!(said.contains("Privacy & Security, Reminders"), "{said}");
+    let (available, _, why) = w.integration(&w.ann, "reminders").await;
     assert!(!available && why.contains("System Settings"), "{why}");
 }
 

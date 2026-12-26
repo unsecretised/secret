@@ -24,7 +24,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
 
 #[derive(Serialize, ToSchema)]
 pub struct IntegrationView {
-    /// `github`, `tangled`, `claude_code`, `calendar`, `cloudflare_tunnel`, or `push`.
+    /// `github`, `tangled`, `claude_code`, `calendar`, `reminders`,
+    /// `cloudflare_tunnel`, or `push`.
     name: String,
     /// It is set up on Secret's machine, and you may use it.
     available: bool,

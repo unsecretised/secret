@@ -19,6 +19,7 @@ Date: 2026-12-22
 | It cannot use the chat's tools | What it builds must not act for the user |
 | Calendars are read and changed through macOS's EventKit, with a fixed script, only for people whose code runs on this Mac | It covers every account in the Calendar app without a sign-in of its own. They belong to the Mac's owner |
 | A change of an event names its title and start besides its id, and all must still match | The approval shows which event it is, and nothing else can be changed |
+| Reminders work the same way. A change names the title and due date besides the id | A reminder that repeats keeps its id when it moves on to its next date |
 | A change to the tunnel replaces text in the version that was read, and only rules can change | What is approved is exactly what happens |
 | The tunnel is changed in a task of its own | Stopping the chat cannot leave it half done |
 | Programs are looked at when Secret starts, every hour, and with `GET /v1/integrations`. Tools of those that do not work are not offered | The assistant does not try what cannot work, and the reason is in the log and in `secret doctor` |

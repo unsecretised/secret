@@ -239,7 +239,7 @@ secret push status
 - Notifications only say what happened, not in which chat or what was said, unless `notifications.show_content` is on.
 - During `notifications.quiet_hours`, such as `22:00-07:00`, they arrive without sound and without lighting up the screen.
 
-## GitHub, Tangled, Claude Code, Calendar, and Cloudflare Tunnel
+## GitHub, Tangled, Claude Code, Calendar, Reminders, and Cloudflare Tunnel
 
 All optional. `GET /v1/integrations` says what works for you and what is missing, and `secret doctor` says it for the server.
 
@@ -256,6 +256,8 @@ This makes an MCP server named `github`, which asks before each use. For people 
 **Claude Code:** the assistant can hand it work, such as building a service. It works in the background in `claude/<session>`, next to the assistant's own files, and the chat hears when it is done. This uses the Claude account signed in on this Mac (`claude auth login`), needs the permission `host.execute`, and asks every time. Its commands can only write to that folder and reach the hosts in `claude_code.hosts`.
 
 **Calendar:** the assistant can read the calendars of this Mac's Calendar app, with all of its accounts, and after asking create, change, and delete events. Run `secret mac-access --ask` once so that macOS allows it. Only for people whose code runs on this Mac, with the permission `host.execute`, as everyone who has it sees the same calendars.
+
+**Reminders:** the assistant can read the lists and reminders of this Mac's Reminders app, and after asking create reminders in any list, change them, mark them as completed or open, and delete them. Access works as for Calendar, and `secret mac-access --ask` asks for both.
 
 **Cloudflare Tunnel:** admins can ask for a host name to lead to a local service. You see the exact change before you approve it. Secret keeps a copy of the old file, has `cloudflared` check the new one, restarts the tunnel, and puts the old one back if the tunnel is not up again within `tunnel.wait_seconds`. If your tunnel is not in `~/.cloudflared/config.yml`, set `tunnel.config`, and `tunnel.launch_agent` for what runs it.
 

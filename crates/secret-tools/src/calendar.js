@@ -1,28 +1,6 @@
 // Reads and changes the calendars of this Mac. Gets a request as JSON through
-// its input, and answers with JSON. Times are seconds since 1970, and days,
-// which all-day events have, are text like 2026-12-24.
-ObjC.import('EventKit');
-
-const LIMIT = 100;
-const pad = (n) => String(n).padStart(2, '0');
-const text = (value) => (value.isNil() ? undefined : ObjC.unwrap(value) || undefined);
-const list = (value) => (value.isNil() ? [] : value.js);
-const seconds = (date) => date.timeIntervalSince1970;
-const date = (at) => $.NSDate.dateWithTimeIntervalSince1970(at);
-const isDay = (moment) => typeof moment === 'string';
-
-function toDay(at) {
-    const d = new Date(at * 1000);
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-/// The start of a day, or of the one `later` days after it.
-function fromDay(day, later = 0) {
-    const [y, m, d] = day.split('-').map(Number);
-    return new Date(y, m - 1, d + later).getTime() / 1000;
-}
-
-const toSeconds = (moment) => (isDay(moment) ? fromDay(moment) : moment);
+// its input, and answers with JSON. eventkit.js comes before it.
+const KIND = 0;
 
 /// An all-day event ends on its last day, just before midnight or at any
 /// time before.
@@ -35,7 +13,6 @@ function times(event) {
 function describe(event) {
     const [starts, ends] = times(event);
     const url = event.URL;
-    const notes = text(event.notes);
     return {
         id: text(event.eventIdentifier),
         title: text(event.title) || '',
@@ -44,7 +21,7 @@ function describe(event) {
         calendar: text(event.calendar.title),
         location: text(event.location),
         url: url.isNil() ? undefined : text(url.absoluteString),
-        notes: notes && notes.length > 1000 ? `${notes.slice(0, 1000)}… [cut here]` : notes,
+        notes: shortened(event.notes),
         repeats: event.hasRecurrenceRules || undefined,
         canceled: Number(event.status) === 3 || undefined,
         people: event.hasAttendees
@@ -133,18 +110,6 @@ function move(event, starts, ends, zone, isNew) {
     event.endDate = date(toSeconds(ends));
 }
 
-function rule(repeat) {
-    const kind = ['day', 'week', 'month', 'year'].indexOf(repeat.every);
-    const end = repeat.until === undefined
-        ? $() : $.EKRecurrenceEnd.recurrenceEndWithEndDate(date(fromDay(repeat.until, 1) - 1));
-    return $.EKRecurrenceRule.alloc.initRecurrenceWithFrequencyIntervalEnd(kind, repeat.interval || 1, end);
-}
-
-function check(ok, error) {
-    if (ok) return;
-    throw new Error(error.isNil() ? 'macOS refused, without a reason.' : `macOS says: ${text(error.localizedDescription)}`);
-}
-
 function change(store, request) {
     const isNew = request.action === 'create';
     const event = isNew ? $.EKEvent.eventWithEventStore(store) : find(store, request.event);
@@ -178,21 +143,4 @@ function change(store, request) {
     if (request.repeat !== undefined) event.addRecurrenceRule(rule(request.repeat));
     check(store.saveEventSpanCommitError(event, span, true, error), error);
     return { event: describe(event) };
-}
-
-function answer(request) {
-    const status = Number($.EKEventStore.authorizationStatusForEntityType(0));
-    if (request.action === 'status' || status !== 3) return { status };
-    const store = $.EKEventStore.alloc.init;
-    try {
-        return { status, ...(request.action === 'read' ? read(store, request) : change(store, request)) };
-    } catch (error) {
-        return { status, error: error.message };
-    }
-}
-
-function run() {
-    const input = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
-    const request = $.NSString.alloc.initWithDataEncoding(input, $.NSUTF8StringEncoding);
-    return JSON.stringify(answer(JSON.parse(ObjC.unwrap(request))));
 }
