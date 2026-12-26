@@ -58,7 +58,7 @@ nonisolated struct API: Sendable {
         return request
     }
 
-    private func check(_ response: URLResponse, _ body: Data) throws {
+    func check(_ response: URLResponse, _ body: Data) throws {
         guard let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) else { return }
         if http.statusCode == 401, token != nil {
             NotificationCenter.default.post(name: .sessionRejected, object: nil, userInfo: ["token": token ?? ""])

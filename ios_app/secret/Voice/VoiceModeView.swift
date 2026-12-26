@@ -90,7 +90,7 @@ struct VoiceModeView: View {
         VStack(spacing: 14) {
             if let error = dictation.error ?? store.error { Text(error).font(.callout).multilineTextAlignment(.center) }
             if dictation.isReplying {
-                Button(dictation.speaking ? "Speaking. Talk to interrupt." : "Stop Listening", systemImage: "speaker.slash") {
+                Button(!dictation.hearsYou ? "Stop Speaking" : dictation.speaking ? "Speaking. Talk to interrupt." : "Stop Listening", systemImage: "speaker.slash") {
                     isStopped = true
                     voice.silence()
                 }

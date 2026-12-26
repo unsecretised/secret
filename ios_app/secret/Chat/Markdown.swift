@@ -140,36 +140,50 @@ struct MarkdownView: View, Equatable {
 
 private struct MarkdownBlocks: View {
     let blocks: [MarkdownBlock]
+    var isSecondary = false
+    @Environment(\.dynamicTypeSize) private var size
+
+    private enum Section {
+        case prose([MarkdownBlock])
+        case view(MarkdownBlock)
+    }
+
+    /// Everything between code and tables is one text, to be selected as one.
+    private var sections: [Section] {
+        var sections: [Section] = []
+        for block in blocks {
+            if !Prose.takes(block) {
+                sections.append(.view(block))
+            } else if case .prose(let above)? = sections.last {
+                sections[sections.count - 1] = .prose(above + [block])
+            } else {
+                sections.append(.prose([block]))
+            }
+        }
+        return sections
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in view(block) }
+            ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                switch section {
+                case .prose(let blocks): SelectableText(text: Prose.text(blocks, size: size, isSecondary: isSecondary))
+                case .view(let block): view(block)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private func view(_ block: MarkdownBlock) -> some View {
         switch block {
-        case .paragraph(let text):
-            InlineMarkdown(text)
-        case .heading(let level, let text):
-            InlineMarkdown(text)
-                .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
-                .padding(.top, 6)
-                .accessibilityAddTraits(.isHeader)
         case .code(let language, let text):
             CodeBlock(language: language, text: text)
         case .quote(let blocks):
-            AnyView(MarkdownBlocks(blocks: blocks))
+            AnyView(MarkdownBlocks(blocks: blocks, isSecondary: true))
                 .foregroundStyle(.secondary)
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) { Capsule().fill(.tint.opacity(0.5)).frame(width: 3) }
-        case .item(let indent, let marker, let text):
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(marker).foregroundStyle(.secondary).monospacedDigit().frame(minWidth: 14, alignment: .trailing)
-                InlineMarkdown(text)
-            }
-            .padding(.leading, CGFloat(indent) * 14)
         case .table(let rows):
             ScrollView(.horizontal, showsIndicators: false) {
                 Grid(alignment: .topLeading, horizontalSpacing: 18, verticalSpacing: 8) {
@@ -185,8 +199,8 @@ private struct MarkdownBlocks: View {
                 .padding(12)
             }
             .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 10))
-        case .rule:
-            Divider().padding(.vertical, 4)
+        case .paragraph, .heading, .item, .rule:
+            EmptyView()
         }
     }
 }
@@ -200,14 +214,21 @@ private struct InlineMarkdown: View {
     }
 
     private var styled: AttributedString {
-        guard var result = try? AttributedString(
-            markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible))
-        else { return AttributedString(text) }
+        var result = AttributedString(inlineMarkdown: text)
         for run in result.runs where run.inlinePresentationIntent?.contains(.code) == true {
             result[run.range].font = .callout.monospaced()
             result[run.range].backgroundColor = .secondary.opacity(0.15)
         }
         return result
+    }
+}
+
+extension AttributedString {
+    /// Emphasis, code, and links, with the line breaks as they are.
+    init(inlineMarkdown text: String) {
+        self = (try? AttributedString(
+            markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)))
+            ?? AttributedString(text)
     }
 }
 

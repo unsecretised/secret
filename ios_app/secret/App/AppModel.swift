@@ -35,6 +35,8 @@ struct Confirmation {
     private(set) var models: [Model] = []
     private(set) var endpoints: [Endpoint] = []
     private(set) var profiles: [Profile] = []
+    /// What speech gets wrong.
+    private(set) var words: [SpeechWord] = []
     private(set) var approvals: [Approval] = []
     private(set) var questions: [Question] = []
 
@@ -168,7 +170,7 @@ struct Confirmation {
         managePath = []
         draft = ChatStore()
         selection = .draft
-        (models, endpoints, profiles, approvals, questions) = ([], [], [], [], [])
+        (models, endpoints, profiles, words, approvals, questions) = ([], [], [], [], [], [])
         phase = .signedOut
         // Whoever signs in next decides for themselves.
         approvalMode = .ask
@@ -191,6 +193,13 @@ struct Confirmation {
         if let page = try? await models { self.models = page.items }
         if let page = try? await endpoints { self.endpoints = page.items }
         if let page = try? await profiles { self.profiles = page.items }
+        await refreshWords()
+    }
+
+    /// The assistant adds words by itself, so look again whenever you speak with it.
+    func refreshWords() async {
+        let token = api.token
+        if let page: Page<SpeechWord> = try? await api.get("/v1/dictionary"), token == api.token { words = page.items }
     }
 
     func refreshInbox() async {
@@ -261,7 +270,7 @@ struct Confirmation {
 
     /// Chats that can answer, by the endpoint that offers them.
     var chatModels: [Model] {
-        models.filter { $0.available && !$0.capabilities.contains { ["embeddings", "reranking", "transcription"].contains($0) } }
+        models.filter { $0.available && !$0.capabilities.contains { ["embeddings", "reranking", "transcription", "speech"].contains($0) } }
     }
 
     func modelName(_ id: String?) -> String? { id.flatMap { id in models.first { $0.id == id }?.name } }

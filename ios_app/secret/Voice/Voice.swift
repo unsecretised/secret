@@ -20,6 +20,8 @@ enum SpokenEvent {
     private(set) var store: ChatStore?
     /// What you say appears in the message box.
     private(set) var writesToBox = false
+    /// Whether dictation is sent once it is written down, if you decided that while speaking.
+    @ObservationIgnored private var sendsDictation: Bool?
 
     @ObservationIgnored private var isReading = false
     @ObservationIgnored private var mode = SpokenReplies.off
@@ -49,13 +51,21 @@ enum SpokenEvent {
         let before = store.text
         let prefix = before.isEmpty || before.last?.isWhitespace == true ? before : before + " "
         let sends = SpokenReplies.sendsAfterPause
+        sendsDictation = nil
+        Task { await app.refreshWords() }
         Task { [weak self, dictation] in
             await dictation.start(endsOnPause: sends) { store.text = prefix + $0 } onFinish: { text in
                 store.text = prefix + text
-                guard sends, let self else { return }
+                guard let self, self.sendsDictation ?? sends else { return }
                 Task { if await store.send() { self.read(store) } }
             }
         }
+    }
+
+    /// Ends dictation by hand. The server may still be writing down the last words.
+    func endDictation(sending: Bool) {
+        sendsDictation = sending
+        dictation.finish()
     }
 
     /// Listens without a message box, and sends what you say by itself.
@@ -63,6 +73,7 @@ enum SpokenEvent {
         silence()
         self.store = store
         writesToBox = false
+        Task { await app.refreshWords() }
         if store.isAnswering { Task { await store.stop() } }
         Task { [weak self, dictation] in
             await dictation.start { text in
@@ -114,6 +125,7 @@ enum SpokenEvent {
         writesToBox = false
         (answer, thinking) = (ReplyReader(), ReplyReader())
         (isReading, isOver, isPaused, saidWaiting, heard) = (true, false, false, false, nil)
+        Task { await app.refreshWords() }
         openAudio()
     }
 
@@ -239,6 +251,7 @@ struct SpeakingStatus: View {
             HStack(spacing: 8) {
                 Image(systemName: "waveform").foregroundStyle(.tint).symbolEffect(.variableColor.iterative, isActive: voice.dictation.speaking)
                 Text(voice.dictation.isActive && !voice.dictation.text.isEmpty ? voice.dictation.text
+                    : voice.dictation.isReplying && !voice.dictation.hearsYou ? (voice.dictation.speaking ? "Speaking. Tap to stop." : "Waiting for the answer…")
                     : voice.dictation.speaking ? "Speaking. Talk to interrupt." : "Listening…")
                     .lineLimit(1).truncationMode(.head)
                 Image(systemName: "xmark.circle.fill")

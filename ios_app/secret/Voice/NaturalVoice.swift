@@ -8,6 +8,8 @@ enum VoiceEngine: String, CaseIterable, Identifiable {
     case natural
     /// The best Apple voice installed.
     case system
+    /// The server's model with the `speech` role.
+    case server
 
     static let key = "voiceEngine"
     static let voiceKey = "naturalVoice"
@@ -36,6 +38,7 @@ enum VoiceEngine: String, CaseIterable, Identifiable {
         switch self {
         case .natural: "Natural"
         case .system: "System"
+        case .server: "Server"
         }
     }
 
@@ -144,8 +147,8 @@ private struct NaturalVoiceUnavailable: LocalizedError {
     var errorDescription: String? { "The natural voice isn't ready" }
 }
 
-/// Plays one reply: through the natural voice when it's ready, otherwise the best Apple
-/// voice. Text arrives a sentence at a time; `onIdle` fires once everything handed over
+/// Plays one reply: through the natural voice when it's ready or the server's, otherwise the
+/// best Apple voice. Text arrives a sentence at a time; `onIdle` fires once everything handed over
 /// after `finish()` has been heard.
 final class ReplySpeaker {
     /// Whether anything is playing or still being generated.
@@ -170,9 +173,12 @@ final class ReplySpeaker {
     private let tempo = AVAudioUnitTimePitch()
     private let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
     private var session: PocketTtsSmallSession?
-    /// Text that arrived while the session was opening.
+    /// Text that arrived while the session was opening, or that the server has not said yet.
     private var pending: [String] = []
+    /// Plays through `player`, be it the natural voice or the server's.
     private var natural = false
+    private var fromServer = false
+    private var fetching: Task<Void, Never>?
     private var opening = false
     private var generating = false
     private var scheduled = 0
@@ -211,14 +217,21 @@ final class ReplySpeaker {
     /// The assistant's words as the natural voice will actually say them (numbers, symbols and
     /// so on written out), for telling its echo apart.
     static func spokenForm(_ text: String) -> String {
-        VoiceEngine.current == .natural ? PhononTextNormalizer.normalize(text) : text
+        VoiceEngine.current == .system ? text : PhononTextNormalizer.normalize(text)
     }
 
     /// Starts a new reply, cutting off any previous one.
     func begin() {
         stop()
         finished = false
-        tempo.rate = Float(VoiceEngine.speed)
+        // The server's voice has its pace from the server's settings.
+        tempo.rate = VoiceEngine.current == .server ? 1 : Float(VoiceEngine.speed)
+        if VoiceEngine.current == .server, let engine {
+            natural = true
+            fromServer = true
+            if engine.isRunning { player.play() }
+            return
+        }
         // The engine may be mid-restart (see `resume()`); it only has to exist.
         guard VoiceEngine.current == .natural, engine != nil else { return }
         let voice = NaturalVoice.shared
@@ -267,7 +280,10 @@ final class ReplySpeaker {
     }
 
     func say(_ text: String) {
-        if natural {
+        if fromServer {
+            pending.append(text)
+            fetchNext()
+        } else if natural {
             if opening { pending.append(text) } else { session?.enqueue(text) }
         } else {
             let utterance = AVSpeechUtterance(string: text)
@@ -279,6 +295,39 @@ final class ReplySpeaker {
             synthesizer.speak(utterance)
         }
         busy = true
+    }
+
+    /// Has the server say what is next in line, while the last sentence still plays.
+    private func fetchNext() {
+        guard fromServer, !generating, let text = pending.first else { return }
+        generating = true
+        let generation = generation
+        fetching = Task {
+            do {
+                for try await samples in AppModel.shared.api.speech(text) {
+                    guard generation == self.generation else { return }
+                    schedule(samples, generation: generation)
+                }
+                guard generation == self.generation else { return }
+                pending.removeFirst()
+                generating = false
+                if pending.isEmpty { update() } else { fetchNext() }
+            } catch {
+                guard generation == self.generation else { return }
+                Self.log.error("The server's voice failed: \(error.localizedDescription)")
+                // Let what came so far be heard, then go on in the system voice.
+                while played < scheduled {
+                    try? await Task.sleep(for: .milliseconds(50))
+                    guard generation == self.generation else { return }
+                }
+                (natural, fromServer, generating) = (false, false, false)
+                let words = AppModel.shared.words
+                let texts = pending
+                pending = []
+                texts.forEach { say(words.asSaid($0)) }
+                update()
+            }
+        }
     }
 
     /// The engine was restarted after iOS stopped it: carry on playing what's queued.
@@ -299,8 +348,11 @@ final class ReplySpeaker {
         generation += 1
         if let session { Task { await session.cancel() } }
         session = nil
+        fetching?.cancel()
+        fetching = nil
         pending = []
         natural = false
+        fromServer = false
         opening = false
         generating = false
         scheduled = 0
@@ -345,7 +397,7 @@ final class ReplySpeaker {
     private func update() {
         let quiet = natural ? (!opening && !generating && played >= scheduled) : utterances.isEmpty
         // Between sentences the generator may simply be waiting for more text.
-        let waitingForText = natural && !finished && played >= scheduled
+        let waitingForText = natural && !finished && played >= scheduled && !(fromServer && generating)
         busy = !quiet && !waitingForText
         if quiet, finished { onIdle?() }
     }

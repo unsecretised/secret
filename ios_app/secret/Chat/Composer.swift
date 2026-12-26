@@ -44,7 +44,7 @@ struct Composer: View {
                 modelMenu
                 Spacer()
                 Button(isDictating ? "Stop Dictation" : "Dictate", systemImage: isDictating ? "mic.fill" : "mic") {
-                    if isDictating { voice.silence() } else { voice.dictate(in: store) }
+                    if isDictating { stopDictating() } else { voice.dictate(in: store) }
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
                 .foregroundStyle(isDictating ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
@@ -112,10 +112,17 @@ struct Composer: View {
     }
 
     private func send() {
-        if isDictating { voice.silence() }
+        if isDictating {
+            if voice.writesToBox, dictation.awaitsServer, !dictation.text.isEmpty { return voice.endDictation(sending: true) }
+            voice.silence()
+        }
         if let menu, menu.options.indices.contains(highlight) { return pick(menu.options[highlight], menu) }
         if commands.submit() { return }
         Task { if await store.send() { voice.read(store, typed: true) } }
+    }
+
+    private func stopDictating() {
+        if voice.writesToBox, dictation.awaitsServer { voice.endDictation(sending: false) } else { voice.silence() }
     }
 
     private func pick(_ option: SlashOption, _ menu: SlashMenu) {

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Everything besides chats and the inbox.
 enum Feature: String, CaseIterable, Identifiable {
-    case profiles, memory, skills, tools, permissions, models, mcp, integrations
+    case profiles, memory, dictionary, skills, tools, permissions, models, mcp, integrations
     case files, shares, email, schedules, webhooks
     case commands, services, machine
     case appearance, notifications, settings, account, tokens
@@ -15,7 +15,7 @@ enum Feature: String, CaseIterable, Identifiable {
         var id: Self { self }
         var features: [Feature] {
             switch self {
-            case .assistant: [.profiles, .memory, .skills, .tools, .permissions, .models, .mcp, .integrations]
+            case .assistant: [.profiles, .memory, .dictionary, .skills, .tools, .permissions, .models, .mcp, .integrations]
             case .content: [.files, .shares, .email, .schedules, .webhooks]
             case .machine: [.commands, .services, .machine]
             case .app: [.settings, .appearance, .notifications, .account, .tokens]
@@ -37,6 +37,7 @@ enum Feature: String, CaseIterable, Identifiable {
         switch self {
         case .profiles: "Profiles"
         case .memory: "Memory"
+        case .dictionary: "Speech Dictionary"
         case .skills: "Skills"
         case .tools: "Custom Tools"
         case .permissions: "Tool Permissions"
@@ -66,6 +67,7 @@ enum Feature: String, CaseIterable, Identifiable {
         switch self {
         case .profiles: "person.crop.rectangle.stack"
         case .memory: "brain"
+        case .dictionary: "character.book.closed"
         case .skills: "graduationcap"
         case .tools: "wrench.and.screwdriver"
         case .permissions: "hand.raised"
@@ -95,6 +97,7 @@ enum Feature: String, CaseIterable, Identifiable {
         switch self {
         case .profiles: ProfilesView()
         case .memory: MemoryView()
+        case .dictionary: DictionaryView()
         case .skills: SkillsView()
         case .tools: CustomToolsView()
         case .permissions: ToolPermissionsView()

@@ -158,7 +158,7 @@ private struct ModelEditor: View {
         } fields: {
             Section { TextField("Context length", text: $context, prompt: Text("Unknown")) } footer: { Text("In tokens.") }
             Section {
-                CheckList(options: ["tools", "vision", "reasoning", "embeddings", "reranking", "transcription"], selection: $capabilities)
+                CheckList(options: ["tools", "vision", "reasoning", "embeddings", "reranking", "transcription", "speech"], selection: $capabilities)
             } header: { Text("What it can do") } footer: { Text("Servers do not report this, so check it. Later tests will not overwrite it.") }
         }
     }
@@ -171,7 +171,13 @@ private struct RoleView: View {
     @State private var own: [String]
     @State private var shared: [String]
 
-    static func title(_ role: String) -> String { role == "utility" ? "Titles & Summaries" : role.capitalized }
+    static func title(_ role: String) -> String {
+        switch role {
+        case "utility": "Titles & Summaries"
+        case "speech": "Reading Aloud"
+        default: role.capitalized
+        }
+    }
 
     init(role: ModelRole, models: [Model]) {
         self.role = role
