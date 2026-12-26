@@ -17,16 +17,17 @@ use zeroize::Zeroizing;
 use secret_vault::{Vault, VaultError};
 
 use crate::address::{PublicOnly, is_allowed_literal};
-use crate::client::{self, ChatMessage, ChatStream, ModelError, ToolSpec};
+use crate::client::{self, ChatMessage, ChatStream, ModelError, SpeechStream, ToolSpec, Voice};
 
 /// What a model can do beyond writing text.
-pub const CAPABILITIES: [&str; 6] = [
+pub const CAPABILITIES: [&str; 7] = [
     "tools",
     "vision",
     "reasoning",
     "embeddings",
     "reranking",
     "transcription",
+    "speech",
 ];
 
 /// A job that models are assigned to.
@@ -38,16 +39,20 @@ pub enum Role {
     Utility,
     Embeddings,
     Reranking,
+    /// Writes down what people say.
     Transcription,
+    /// Reads answers aloud.
+    Speech,
 }
 
 impl Role {
-    pub const ALL: [Role; 5] = [
+    pub const ALL: [Role; 6] = [
         Role::Chat,
         Role::Utility,
         Role::Embeddings,
         Role::Reranking,
         Role::Transcription,
+        Role::Speech,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -57,6 +62,7 @@ impl Role {
             Role::Embeddings => "embeddings",
             Role::Reranking => "reranking",
             Role::Transcription => "transcription",
+            Role::Speech => "speech",
         }
     }
 
@@ -223,6 +229,8 @@ fn guess_capabilities(name: &str) -> Vec<String> {
         "embeddings"
     } else if has(&["whisper", "parakeet", "transcri"]) {
         "transcription"
+    } else if has(&["tts", "kokoro", "chatterbox", "orpheus"]) {
+        "speech"
     } else {
         // Most current chat models can. If the server objects, tools are
         // described in the prompt instead.
@@ -574,6 +582,26 @@ impl ModelService {
     ) -> Result<Vec<usize>> {
         let client = self.client(target.allow_private);
         Ok(client::rerank(client, target, query, documents, limit).await?)
+    }
+
+    /// What is said in a WAV file. `hint` has words that may come up.
+    pub async fn transcribe(
+        &self,
+        target: &Target,
+        wav: Vec<u8>,
+        hint: &str,
+        limit: Duration,
+    ) -> Result<String> {
+        let client = self.client(target.allow_private);
+        Ok(client::transcribe(client, target, wav, hint, limit).await?)
+    }
+
+    /// Reads text aloud. `speed` is 1 for the voice's own pace.
+    pub async fn speak(&self, target: &Target, text: &str, voice: &Voice) -> Result<SpeechStream> {
+        let idle = self.settings.system(keys::MODEL_IDLE_TIMEOUT).await?;
+        let idle = Duration::from_secs(idle.as_u64().expect("validated as an integer"));
+        let client = self.client(target.allow_private);
+        Ok(client::speak(client, target, text, voice, idle).await?)
     }
 }
 

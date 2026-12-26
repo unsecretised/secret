@@ -381,6 +381,7 @@ async fn commands_approvals_and_tools_are_private_even_from_admins() {
         "INSERT INTO mcp_servers (id, user_id, name, enabled, url, policy, tools)
          VALUES (gen_random_uuid(), $1, 'n', true, 'u', 'ask', '[]')",
         "INSERT INTO secrets (id, user_id, name, value) VALUES (gen_random_uuid(), $1, 'n', 'v')",
+        "INSERT INTO dictionary (id, user_id, word, author) VALUES (gen_random_uuid(), $1, 'w', 'user')",
         "INSERT INTO skills (user_id, name, description, body, enabled, author) VALUES ($1, 'n', 'd', 'b', true, 'user')",
     ] {
         sqlx::query(sql).bind(ann).execute(&mut *tx).await.expect(sql);
@@ -403,6 +404,7 @@ async fn commands_approvals_and_tools_are_private_even_from_admins() {
             "SELECT count(*) FROM artifact_versions",
             "SELECT count(*) FROM skills",
             "SELECT count(*) FROM secrets",
+            "SELECT count(*) FROM dictionary",
             "SELECT count(*) FROM mcp_servers",
             "SELECT count(*) FROM email_addresses",
             "SELECT count(*) FROM emails",

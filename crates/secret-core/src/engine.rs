@@ -67,6 +67,8 @@ pub(crate) struct Inner {
     tasks: Mutex<JoinSet<()>>,
     /// The queue positions last announced. Also keeps ticks from overlapping.
     announced: tokio::sync::Mutex<HashMap<Uuid, usize>>,
+    /// How many microphones each user has open.
+    pub listening: Mutex<HashMap<Uuid, usize>>,
 }
 
 struct Live {
@@ -166,6 +168,7 @@ impl Engine {
             helpers: Mutex::default(),
             tasks: Mutex::default(),
             announced: tokio::sync::Mutex::default(),
+            listening: Mutex::default(),
         }))
     }
 

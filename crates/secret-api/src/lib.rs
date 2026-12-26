@@ -27,6 +27,7 @@ mod settings;
 mod shares;
 mod skills;
 mod users;
+mod voice;
 mod webhooks;
 
 use std::sync::Arc;
@@ -95,6 +96,7 @@ pub fn router(state: AppState) -> Router {
         .merge(models::routes())
         .merge(chats::routes())
         .merge(runs::routes())
+        .merge(voice::routes())
         .merge(profiles::routes())
         .merge(memory::routes())
         .merge(execution::routes())

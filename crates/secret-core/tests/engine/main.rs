@@ -8,6 +8,7 @@ mod memory;
 mod notifications;
 mod schedules;
 mod services;
+mod voice;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

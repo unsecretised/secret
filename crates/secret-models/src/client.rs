@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use reqwest::multipart::{Form, Part};
 use reqwest::{Client, RequestBuilder, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -411,6 +412,187 @@ pub async fn rerank(
         }
     }
     Ok(order)
+}
+
+/// What is said in a WAV file.
+pub async fn transcribe(
+    client: &Client,
+    target: &Target,
+    wav: Vec<u8>,
+    hint: &str,
+    limit: Duration,
+) -> Result<String, ModelError> {
+    let file = Part::bytes(wav).file_name("speech.wav");
+    let file = file.mime_str("audio/wav").expect("a valid type");
+    let mut form = Form::new()
+        .text("model", target.model.clone())
+        .text("response_format", "json")
+        .part("file", file);
+    if !hint.is_empty() {
+        form = form.text("prompt", hint.to_owned());
+    }
+    let request = client
+        .post(format!("{}/audio/transcriptions", target.base_url))
+        .timeout(limit)
+        .multipart(form);
+    let key = target.api_key.as_ref().map(|k| k.as_str());
+    let response = authorize(request, key).send().await.map_err(transport)?;
+    let body = read_body(check_status(response).await?).await?;
+    let body: Value =
+        serde_json::from_slice(&body).map_err(|e| ModelError::Protocol(e.to_string()))?;
+    let text = body["text"].as_str();
+    let text = text.ok_or_else(|| ModelError::Protocol("no text".into()))?;
+    Ok(text.trim().to_owned())
+}
+
+/// Samples in a second of [`SpeechStream`].
+pub const SPEECH_RATE: u32 = 24_000;
+
+/// Speech as it is made: 16-bit little-endian samples of one channel.
+pub struct SpeechStream {
+    response: Response,
+    idle: Duration,
+    buffer: Vec<u8>,
+    started: bool,
+    /// Bytes of sound to come, if the server said so.
+    left: usize,
+    ended: bool,
+}
+
+/// How speech should sound.
+pub struct Voice {
+    /// What the server calls it. Empty leaves it to the server.
+    pub name: String,
+    /// In words, or empty. Many models ignore it.
+    pub style: String,
+    /// 1 is the voice's own pace.
+    pub speed: f64,
+}
+
+/// Asks for text to be read aloud.
+pub async fn speak(
+    client: &Client,
+    target: &Target,
+    text: &str,
+    voice: &Voice,
+    idle: Duration,
+) -> Result<SpeechStream, ModelError> {
+    // Without a header, so that one piece can follow another.
+    let mut body = json!({ "model": target.model, "input": text, "response_format": "pcm" });
+    // Not every server knows these.
+    if !voice.name.is_empty() {
+        body["voice"] = json!(voice.name);
+    }
+    if !voice.style.is_empty() {
+        body["instructions"] = json!(voice.style);
+    }
+    if voice.speed != 1.0 {
+        body["speed"] = json!(voice.speed);
+    }
+    let request = client
+        .post(format!("{}/audio/speech", target.base_url))
+        .json(&body);
+    let key = target.api_key.as_ref().map(|k| k.as_str());
+    let sent = tokio::time::timeout(idle, authorize(request, key).send()).await;
+    let response = sent.map_err(|_| ModelError::Timeout)?.map_err(transport)?;
+    let response = check_status(response).await?;
+    let kind = response.headers().get("content-type");
+    let kind = kind.and_then(|v| v.to_str().ok()).unwrap_or("");
+    if ["mpeg", "mp3", "ogg", "opus", "aac", "flac", "json", "text/"]
+        .iter()
+        .any(|k| kind.contains(k))
+    {
+        let message = format!("it sent {kind}, but pcm was asked for");
+        return Err(ModelError::Protocol(message));
+    }
+    Ok(SpeechStream {
+        response,
+        idle,
+        buffer: Vec::new(),
+        started: false,
+        left: usize::MAX,
+        ended: false,
+    })
+}
+
+/// Where the sound starts in a WAV file, and how long it is. `None` if more
+/// is needed to tell.
+fn wav_header(bytes: &[u8]) -> Result<Option<(usize, usize)>, ModelError> {
+    let number = |at: usize, len: usize| {
+        let bytes = bytes.get(at..at + len)?;
+        Some(
+            bytes
+                .iter()
+                .rev()
+                .fold(0usize, |n, b| n << 8 | usize::from(*b)),
+        )
+    };
+    let mut at = 12;
+    while let Some(size) = number(at + 4, 4) {
+        match &bytes[at..at + 4] {
+            b"data" => {
+                // Unknown while it is still being made.
+                let known = size > 0 && size < 0x7fff_0000;
+                return Ok(Some((at + 8, if known { size } else { usize::MAX })));
+            }
+            b"fmt " => {
+                let (Some(channels), Some(rate), Some(bits)) =
+                    (number(at + 10, 2), number(at + 12, 4), number(at + 22, 2))
+                else {
+                    return Ok(None);
+                };
+                if (channels, rate, bits) != (1, SPEECH_RATE as usize, 16) {
+                    return Err(ModelError::Protocol(format!(
+                        "its speech has {channels} channels of {bits} bits at {rate} Hz, not one of 16 at {SPEECH_RATE}"
+                    )));
+                }
+            }
+            _ => {}
+        }
+        at += 8 + size + size % 2;
+        if at > 1 << 16 {
+            return Err(ModelError::Protocol("a WAV file without sound".into()));
+        }
+    }
+    Ok(None)
+}
+
+impl SpeechStream {
+    /// The next whole samples, or `None` at the end.
+    pub async fn next(&mut self) -> Result<Option<Vec<u8>>, ModelError> {
+        while !self.ended && self.left > 0 {
+            let chunk = tokio::time::timeout(self.idle, self.response.chunk()).await;
+            match chunk.map_err(|_| ModelError::Timeout)?.map_err(transport)? {
+                Some(chunk) => self.buffer.extend_from_slice(&chunk),
+                None => self.ended = true,
+            }
+            if !self.started {
+                // Some servers send a WAV file whatever they are asked for.
+                if self.buffer.starts_with(b"RIFF") {
+                    match wav_header(&self.buffer)? {
+                        Some((start, length)) => {
+                            self.buffer.drain(..start);
+                            self.left = length;
+                        }
+                        None => continue,
+                    }
+                } else if self.buffer.len() < 4 && !self.ended {
+                    continue;
+                }
+                self.started = true;
+            }
+            let whole = self.buffer.len().min(self.left) & !1;
+            if whole > 0 {
+                let rest = self.buffer.split_off(whole);
+                self.left -= whole;
+                return Ok(Some(std::mem::replace(&mut self.buffer, rest)));
+            }
+            if self.left == 1 {
+                break;
+            }
+        }
+        Ok(None)
+    }
 }
 
 impl ChatStream {

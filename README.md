@@ -70,6 +70,30 @@ cargo run -p secret-models --example mock_server --features test-support
 
 `secret serve --dev` skips sign-in for programs on this machine. Use it only for development. One database serves one server, so stop the background service first.
 
+## Voice
+
+Speak with the assistant through any client that can record and play sound. It needs two more models, on any server that follows the OpenAI API: one for `/audio/transcriptions`, such as Whisper, and one for `/audio/speech` that can send `pcm` or 24 kHz WAV, such as Kokoro. Assign them with `PUT /v1/model-roles/transcription` and `PUT /v1/model-roles/speech`.
+
+**Listening:** open a WebSocket to `/v1/voice/transcribe` and send the microphone's sound as binary messages: 16-bit little-endian samples, one channel, 16,000 a second. You get JSON back while you speak: `partial` is what you are saying so far, `final` what you said up to a pause, and after you send `{"type":"end"}`, `done` has all of it. Send that as a message to a chat.
+
+**Speaking:** `/v1/runs/<run_id>/speech` reads an answer aloud, sentence by sentence, while it is still being written. Thinking and code are left out.
+
+```sh
+curl -sN localhost:8420/v1/runs/<run_id>/speech | ffplay -nodisp -autoexit -
+curl -sN localhost:8420/v1/voice/speak -H 'content-type: application/json' -d '{"text":"Hello"}' | ffplay -nodisp -autoexit -
+```
+
+Add `?format=pcm` to get only the samples. To interrupt, disconnect, and stop the run if the answer should end too. `voice.speaker` and `voice.speed_percent` choose the voice and its pace. `voice.style` describes how it should sound, such as "Warm and lively", for models that follow instructions, such as Qwen3-TTS CustomVoice 1.7B. Kokoro ignores it.
+
+**The dictionary** has the words that speech gets wrong. Tell the assistant, such as "it's pronounced win", and it saves them, or do it yourself:
+
+```sh
+curl -s -X PUT localhost:8420/v1/dictionary/Nguyen -H 'content-type: application/json' -d '{"say":"win","heard":["new yen"]}'
+curl -s localhost:8420/v1/dictionary
+```
+
+`say` is how it is read aloud, respelled in ordinary words. `heard` is what gets written when you say it, and is replaced by the word. The assistant has to ask before it adds to `heard`, as that changes what you say. Transcription is also told of every word, which often is enough.
+
 ## Memory
 
 The assistant saves facts when you tell it something lasting, and related ones are looked up for every message. It also finds past chats and your documents.
@@ -158,7 +182,7 @@ curl -s localhost:8420/v1/artifacts/<id>/content -o plan.docx
 curl -s localhost:8420/v1/chats -H 'content-type: application/json' -d '{"text":"Shorten this","attachments":["<artifact id>"]}'
 ```
 
-The assistant reads and edits Word, Excel, PowerPoint, and text files, and reads PDFs. Models whose `capabilities` include `vision` see attached PNG, JPEG, WebP, and GIF images; others only get their names. Audio is not transcribed yet.
+The assistant reads and edits Word, Excel, PowerPoint, and text files, and reads PDFs. Models whose `capabilities` include `vision` see attached PNG, JPEG, WebP, and GIF images; others only get their names. Audio files are not transcribed yet; [speaking](#voice) is.
 
 ## Skills, MCP servers, and the web
 

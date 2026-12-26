@@ -3,6 +3,7 @@
 
 use std::future::Future;
 use std::net::SocketAddr;
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,9 +13,8 @@ use axum::extract::{ConnectInfo, Request};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
-use hyper_util::server::graceful::GracefulShutdown;
 use tokio::net::TcpListener;
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, watch};
 use tower::ServiceExt;
 
 /// How long a request may take to arrive, without its body, and how long a
@@ -28,7 +28,7 @@ const MAX_CONNECTIONS: usize = 8000;
 /// Serves until `stop` is done, and then until all requests are, for a little
 /// while.
 pub async fn serve(listener: TcpListener, app: Router, stop: impl Future<Output = ()>) {
-    let graceful = GracefulShutdown::new();
+    let (stopping, _) = watch::channel(false);
     let room = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     tokio::pin!(stop);
     loop {
@@ -52,7 +52,7 @@ pub async fn serve(listener: TcpListener, app: Router, stop: impl Future<Output 
         };
         let _ = socket.set_nodelay(true);
         let app = app.clone();
-        let watcher = graceful.watcher();
+        let mut stopped = stopping.subscribe();
         tokio::spawn(async move {
             let _place = place;
             // Says nothing yet. `readable` leaves what arrives where it is.
@@ -71,12 +71,23 @@ pub async fn serve(listener: TcpListener, app: Router, stop: impl Future<Output 
             let mut http = http1::Builder::new();
             http.timer(TokioTimer::new()).header_read_timeout(REST);
             let connection = http.serve_connection(TokioIo::new(socket), answer);
-            // Fails when a client goes away, which is their right.
-            let _: Result<(), hyper::Error> = watcher.watch(connection).await;
+            // A WebSocket leaves this, and goes on by itself.
+            let mut connection = pin!(connection.with_upgrades());
+            // Either fails when a client goes away, which is their right.
+            let is_open = tokio::select! {
+                _ = connection.as_mut() => false,
+                _ = async { drop(stopped.wait_for(|s| *s).await) } => true,
+            };
+            if is_open {
+                connection.as_mut().graceful_shutdown();
+                let _: Result<(), hyper::Error> = connection.await;
+            }
         });
     }
     drop(listener);
-    if tokio::time::timeout(Duration::from_secs(10), graceful.shutdown())
+    stopping.send_replace(true);
+    // Every connection holds a receiver until it ends.
+    if tokio::time::timeout(Duration::from_secs(10), stopping.closed())
         .await
         .is_err()
     {

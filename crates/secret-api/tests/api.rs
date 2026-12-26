@@ -1762,3 +1762,114 @@ async fn secrets_are_kept_but_never_shown() {
     let again = call_any(&app, "DELETE", path, None).await;
     assert_eq!(again.0, StatusCode::NOT_FOUND);
 }
+
+/// Over a real connection, as nothing else can become a WebSocket.
+#[tokio::test]
+async fn a_microphone_and_a_speaker_can_be_connected() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let db = TestDb::new().await;
+    let app = dev_app(&db).await;
+    let mock = MockServer::start().await;
+    let ok = async |method: &str, path: &str, body: Value| {
+        let (status, body) = call(&app, method, path, Some(body)).await;
+        assert!(status.is_success(), "{method} {path}: {body}");
+        body
+    };
+    let endpoint = json!({ "name": "m", "base_url": mock.url, "api_key": KEY, "shared": true });
+    let endpoint = ok("POST", "/v1/endpoints", endpoint).await;
+    let test = format!("/v1/endpoints/{}/test", endpoint["id"].as_str().unwrap());
+    ok("POST", &test, json!(null)).await;
+
+    let word = json!({ "say": "see plus plus", "heard": ["coober netties"] });
+    let saved = ok("PUT", "/v1/dictionary/C%2B%2B", word).await;
+    assert_eq!(
+        (&saved["word"], &saved["author"]),
+        (&json!("C++"), &json!("user"))
+    );
+    let (_, list) = call(&app, "GET", "/v1/dictionary", None).await;
+    assert_eq!(list["items"][0]["say"], "see plus plus");
+
+    // Not a WebSocket, and then without a model.
+    let (status, body) = call(&app, "GET", "/v1/voice/transcribe", None).await;
+    assert!(status.is_client_error());
+    assert_eq!(body["error"]["code"], "websocket_required");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(secret_api::serve(listener, app.clone(), async move {
+        let _ = stopped.await;
+    }));
+    let url = format!("ws://{address}/v1/voice/transcribe");
+    assert!(tokio_tungstenite::connect_async(&url).await.is_err());
+
+    let models = ok("GET", "/v1/models", json!(null)).await;
+    let id = |name: &str| {
+        let all = models["items"].as_array().unwrap();
+        let found = all.iter().find(|m| m["name"] == name).unwrap();
+        // Guessed from the name.
+        let role = if name == "tts" {
+            "speech"
+        } else {
+            "transcription"
+        };
+        assert_eq!(found["capabilities"], json!([role]));
+        found["id"].clone()
+    };
+    for (role, name) in [("speech", "tts"), ("transcription", "whisper")] {
+        let body = json!({ "models": [id(name)], "shared": true });
+        let path = format!("/v1/model-roles/{role}");
+        let (status, _) = call_any(&app, "PUT", &path, Some(body)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+
+    let (mut socket, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    let loud = [5000i16, -5000].repeat(16_000);
+    let loud: Vec<u8> = loud.iter().flat_map(|s| s.to_le_bytes()).collect();
+    for part in loud.chunks(3200) {
+        socket.send(Message::binary(part.to_vec())).await.unwrap();
+    }
+    let end = Message::text(json!({ "type": "end" }).to_string());
+    socket.send(end).await.unwrap();
+    let mut last = Vec::new();
+    while let Some(Ok(message)) = socket.next().await {
+        if let Message::Text(text) = message {
+            last.push(serde_json::from_str::<Value>(&text).unwrap());
+        }
+    }
+    let done = json!({ "type": "done", "text": "please ask C++" });
+    assert_eq!(last.last(), Some(&done), "{last:?}");
+    let last = &last[last.len() - 2];
+    assert_eq!(last["type"], "final");
+
+    let speak = async |format: &str| {
+        let request = Request::post(format!("/v1/voice/speak{format}"))
+            .header("host", "localhost")
+            .header("content-type", "application/json")
+            .body(Body::from(json!({ "text": "In C++" }).to_string()));
+        let response = app.clone().oneshot(request.unwrap()).await.unwrap();
+        let kind = response.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        (kind, to_bytes(response.into_body(), 1 << 20).await.unwrap())
+    };
+    let (kind, wav) = speak("").await;
+    assert_eq!(
+        (kind.as_str(), &wav[..4]),
+        ("audio/wav", b"RIFF".as_slice())
+    );
+    let (kind, pcm) = speak("?format=pcm").await;
+    assert_eq!(kind, "audio/pcm;rate=24000;channels=1");
+    assert_eq!(wav[44..], pcm);
+    let said: Vec<u8> = pcm.chunks(2).map(|b| b[0]).collect();
+    assert_eq!(said, b"In see plus plus");
+
+    // An open microphone does not keep the server from stopping.
+    let open = tokio_tungstenite::connect_async(&url).await.unwrap();
+    stop.send(()).unwrap();
+    let ended = tokio::time::timeout(Duration::from_secs(5), server).await;
+    ended.unwrap().unwrap();
+    drop(open);
+}

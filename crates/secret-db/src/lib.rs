@@ -5,6 +5,7 @@ pub mod audit;
 pub mod auth;
 pub mod bootstrap;
 pub mod chats;
+pub mod dictionary;
 pub mod emails;
 pub mod execution;
 pub mod mcp;

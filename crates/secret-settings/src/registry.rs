@@ -37,6 +37,10 @@ pub enum Kind {
     Path,
     /// Host names, maybe with `*.` in front.
     Hosts,
+    /// What a server calls one of its voices, or empty.
+    Voice,
+    /// How something should sound, in words, or empty.
+    Style,
 }
 
 /// What a `general.time_zone` stands for.
@@ -162,6 +166,8 @@ impl Kind {
             | Kind::Domain
             | Kind::AppleId
             | Kind::Path
+            | Kind::Voice
+            | Kind::Style
             | Kind::BundleId => {
                 json!({ "type": "string", "description": self.describe() })
             }
@@ -202,6 +208,12 @@ impl Kind {
                     && s.len() <= 1000
                     && !s.contains(['\0', '\n'])
             }),
+            Kind::Voice => value
+                .as_str()
+                .is_some_and(|s| s.len() <= 200 && !s.chars().any(char::is_control)),
+            Kind::Style => value
+                .as_str()
+                .is_some_and(|s| s.len() <= 1000 && !s.chars().any(char::is_control)),
             Kind::Hosts => value.as_array().is_some_and(|all| {
                 all.len() <= 20 && all.iter().all(|h| h.as_str().is_some_and(is_host))
             }),
@@ -238,6 +250,8 @@ impl Kind {
             }
             Kind::AppleId => "10 capital letters and digits, or empty".into(),
             Kind::BundleId => "a bundle ID like com.example.app, or empty".into(),
+            Kind::Voice => "the name of a voice like alloy, or empty".into(),
+            Kind::Style => "a description like Warm and lively, on one line, or empty".into(),
             Kind::Path => "a path like /etc/file or ~/file".into(),
             Kind::Hosts => "a list of up to 20 host names like example.com or *.example.com".into(),
             Kind::AppleAppIds => "a list of app IDs like ABCDE12345.com.example.app".into(),
@@ -324,6 +338,9 @@ pub mod keys {
     pub const APNS_KEY_ID: &str = "apns.key_id";
     pub const APNS_TEAM_ID: &str = "apns.team_id";
     pub const APNS_TOPIC: &str = "apns.topic";
+    pub const VOICE_SPEAKER: &str = "voice.speaker";
+    pub const VOICE_STYLE: &str = "voice.style";
+    pub const VOICE_SPEED: &str = "voice.speed_percent";
     pub const REQUESTS_PER_MINUTE: &str = "api.requests_per_minute";
     pub const CLIENT_IP_HEADER: &str = "server.client_ip_header";
     pub const PUBLIC_URL: &str = "auth.public_url";
@@ -776,6 +793,33 @@ fn builtin() -> Vec<SettingDef> {
             )
         },
         SettingDef {
+            scopes: &[Scope::System, Scope::User],
+            ..system(
+                keys::VOICE_SPEAKER,
+                "Which voice of the speech model reads answers aloud. Empty leaves it to the server, but some, such as OpenAI's, insist on one.",
+                Kind::Voice,
+                || json!(""),
+            )
+        },
+        SettingDef {
+            scopes: &[Scope::System, Scope::User],
+            ..system(
+                keys::VOICE_STYLE,
+                "How answers are read aloud, in words, such as: Warm and lively, like chatting with a friend. Only some speech models follow it, such as Qwen3-TTS CustomVoice 1.7B. Others, such as Kokoro, ignore it.",
+                Kind::Style,
+                || json!(""),
+            )
+        },
+        SettingDef {
+            scopes: &[Scope::System, Scope::User],
+            ..system(
+                keys::VOICE_SPEED,
+                "How fast answers are read aloud, in percent of the voice's own pace.",
+                Kind::Int { min: 25, max: 400 },
+                || json!(100),
+            )
+        },
+        SettingDef {
             scopes: PROFILE_AND_ABOVE,
             ..system(
                 keys::NOTIFY_RESPONSE,
@@ -1093,6 +1137,8 @@ mod tests {
     fn paths_and_hosts_are_checked() {
         assert!(Kind::Path.validate(&json!("~/a b")).is_ok());
         assert!(Kind::Path.validate(&json!("a/b")).is_err());
+        assert!(Kind::Style.validate(&json!("Warm, \"lively\"")).is_ok());
+        assert!(Kind::Style.validate(&json!("a\nb")).is_err());
         assert!(
             Kind::Hosts
                 .validate(&json!(["*.example.com", "a.org"]))

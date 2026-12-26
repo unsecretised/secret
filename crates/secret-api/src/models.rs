@@ -221,8 +221,8 @@ pub struct ModelView {
     name: String,
     /// In tokens. Null if unknown; `chat.default_context_length` is assumed.
     context_length: Option<i32>,
-    /// Any of `tools`, `vision`, `reasoning`, `embeddings`, `reranking`, and
-    /// `transcription`. Servers do not report these, so check them.
+    /// Any of `tools`, `vision`, `reasoning`, `embeddings`, `reranking`,
+    /// `transcription`, and `speech`. Servers do not report these, so check them.
     capabilities: Vec<String>,
     /// False if the endpoint no longer lists it.
     available: bool,
@@ -285,7 +285,7 @@ async fn edit_model(
 #[derive(Serialize, ToSchema)]
 pub struct RoleView {
     /// `chat`, `utility` (titles and summaries), `embeddings`, `reranking`,
-    /// or `transcription`.
+    /// `transcription` (of what you say), or `speech` (reading aloud).
     role: &'static str,
     /// Your own choice, best first. If empty, `shared` applies.
     own: Vec<Uuid>,

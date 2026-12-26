@@ -30,7 +30,11 @@ pub const KEY: &str = "sk-test";
 /// - `text-embed`, `text-embed-2`: vectors by the words in a text, of 64 and
 ///   32 numbers. "feline" means the same as "cat". Refuses "unembeddable".
 /// - `rerank`: prefers documents that contain "TOP".
-pub const MODELS: [&str; 13] = [
+/// - `whisper`: hears one more word of "please ask coober netties" in every
+///   half second, however silent.
+/// - `tts`, `tts-wav`: speech whose samples are the characters of the text,
+///   without and with a WAV header.
+pub const MODELS: [&str; 16] = [
     "echo",
     "tagged",
     "slow",
@@ -44,6 +48,9 @@ pub const MODELS: [&str; 13] = [
     "text-embed",
     "text-embed-2",
     "rerank",
+    "whisper",
+    "tts",
+    "tts-wav",
 ];
 
 pub struct MockServer {
@@ -90,6 +97,8 @@ impl MockServer {
             .route("/v1/chat/completions", post(chat))
             .route("/v1/embeddings", post(embeddings))
             .route("/v1/rerank", post(rerank))
+            .route("/v1/audio/transcriptions", post(transcribe))
+            .route("/v1/audio/speech", post(speak))
             .with_state(state.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/v1", listener.local_addr().unwrap());
@@ -204,6 +213,59 @@ async fn rerank(headers: HeaderMap, Json(body): Json<Value>) -> Response {
         .map(|(i, d)| json!({ "index": i, "relevance_score": score(d) }))
         .collect();
     Json(json!({ "results": results })).into_response()
+}
+
+async fn transcribe(
+    State(state): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    if let Some(denied) = denied(&headers) {
+        return denied;
+    }
+    let text = String::from_utf8_lossy(&body);
+    let prompt = text.split_once("name=\"prompt\"\r\n\r\n").map(|(_, p)| p);
+    let prompt = prompt.and_then(|p| p.split("\r\n").next());
+    let request = json!({ "model": "whisper", "prompt": prompt });
+    state.requests.lock().unwrap().push(request);
+    let start = body.windows(4).position(|w| w == b"RIFF").unwrap();
+    let size = &body[start + 40..start + 44];
+    let size = u32::from_le_bytes(size.try_into().unwrap()) as usize;
+    let words = "please ask coober netties".split(' ');
+    let heard: Vec<&str> = words.take(size / 16_000).collect();
+    Json(json!({ "text": format!(" {}", heard.join(" ")) })).into_response()
+}
+
+async fn speak(
+    State(state): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if let Some(denied) = denied(&headers) {
+        return denied;
+    }
+    state.requests.lock().unwrap().push(body.clone());
+    let text = body["input"].as_str().unwrap();
+    let sound: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let sound = if body["model"] == "tts-wav" {
+        let mut file = b"RIFF\xff\xff\xff\xffWAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+        file.extend(24_000u32.to_le_bytes());
+        file.extend(48_000u32.to_le_bytes());
+        file.extend(b"\x02\0\x10\0data");
+        file.extend((sound.len() as u32).to_le_bytes());
+        file.extend(sound);
+        file.extend(b"LIST\x04\0\0\0more");
+        file
+    } else {
+        sound
+    };
+    // In pieces that end within a sample.
+    let pieces: Vec<_> = sound
+        .chunks(7)
+        .map(|c| Ok::<_, Infallible>(c.to_vec()))
+        .collect();
+    let body = axum::body::Body::from_stream(futures_util::stream::iter(pieces));
+    ([("content-type", "audio/pcm")], body).into_response()
 }
 
 /// `(tool, arguments)` for each line that asks for a call.

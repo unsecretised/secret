@@ -10,6 +10,7 @@ mod emails;
 mod engine;
 mod execute;
 mod export;
+mod hearing;
 mod hooks;
 mod integrations;
 mod mcp;
@@ -18,7 +19,9 @@ mod parts;
 mod secrets;
 mod services;
 mod shares;
+mod spoken;
 mod stream;
+mod voice;
 
 pub use approvals::Decision;
 pub use chats::{ChatChanges, ChatDetail, Idempotency, NewChat, Say, Started};
@@ -31,6 +34,7 @@ pub use parts::Part;
 pub use secret_tools::Programs;
 pub use shares::{Limits as ShareLimits, Visit};
 pub use stream::EventStream;
+pub use voice::{Heard, Listening, Speech};
 
 use secret_db::DbError;
 use secret_memory::MemoryError;

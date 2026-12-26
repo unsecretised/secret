@@ -9,6 +9,7 @@ mod chat;
 pub mod claude_code;
 mod commands;
 mod custom;
+pub mod dictionary;
 mod documents;
 pub mod email;
 mod eventkit;
@@ -33,6 +34,7 @@ pub mod webhooks;
 pub use browser::Browsers;
 pub use commands::{Commands, Place};
 pub use custom::{NewCustomTool, save as save_custom_tool};
+pub use dictionary::NewWord;
 pub use mcp::{McpServers, McpTool, NewMcpServer};
 pub use programs::Programs;
 pub use schedules::{NewSchedule, When};
@@ -332,6 +334,7 @@ impl Toolbox {
             tunnel::tools(),
             calendar::tools(),
             reminders::tools(),
+            dictionary::tools(),
         ];
         let files = Files::new(pool.clone(), settings.clone(), &data);
         let programs = Programs::new(&data);

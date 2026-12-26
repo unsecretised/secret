@@ -28,7 +28,7 @@ secret-tools = { path = "crates/secret-tools" }
 secret-core = { path = "crates/secret-core" }
 
 anyhow = "1"
-axum = { version = "0.8", features = ["macros"] }
+axum = { version = "0.8", features = ["macros", "ws"] }
 time = { version = "0.3", features = ["serde-well-known"] }
 age = { version = "0.13", default-features = false }
 argon2 = "0.6"
@@ -40,7 +40,7 @@ croner = { version = "5", features = ["jiff"] }
 ego-tree = "0.11"
 flate2 = "1"
 hyper = { version = "1", features = ["http1", "server"] }
-hyper-util = { version = "0.1", features = ["server-graceful", "tokio"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.4"
 jsonschema = { version = "0.67", default-features = false }
@@ -54,7 +54,8 @@ pdf-extract = "0.12"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 quick-xml = "0.43"
 ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream"] }
+regex = "1"
+reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "rustls", "stream"] }
 # Without the "server" part, except in tests.
 rmcp = { version = "3.16", default-features = false, features = ["client", "base64", "transport-async-rw", "transport-streamable-http-client-reqwest", "auth"] }
 rpassword = "7"
@@ -69,6 +70,7 @@ sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 thiserror = "2"
+tokio-tungstenite = "0.29"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time", "process", "fs", "io-util"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["fs", "timeout", "trace"] }

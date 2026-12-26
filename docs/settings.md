@@ -774,6 +774,39 @@ How long the tunnel may take to come up after a change, before the change is und
 - Needs restart: no
 - Needs confirmation: no
 
+## `voice.speaker`
+
+Which voice of the speech model reads answers aloud. Empty leaves it to the server, but some, such as OpenAI's, insist on one.
+
+- Endpoint: `/v1/settings/voice.speaker`
+- Value: the name of a voice like alloy, or empty
+- Default: `""`
+- Scopes: system, user
+- Needs restart: no
+- Needs confirmation: no
+
+## `voice.speed_percent`
+
+How fast answers are read aloud, in percent of the voice's own pace.
+
+- Endpoint: `/v1/settings/voice.speed_percent`
+- Value: a whole number from 25 to 400
+- Default: `100`
+- Scopes: system, user
+- Needs restart: no
+- Needs confirmation: no
+
+## `voice.style`
+
+How answers are read aloud, in words, such as: Warm and lively, like chatting with a friend. Only some speech models follow it, such as Qwen3-TTS CustomVoice 1.7B. Others, such as Kokoro, ignore it.
+
+- Endpoint: `/v1/settings/voice.style`
+- Value: a description like Warm and lively, on one line, or empty
+- Default: `""`
+- Scopes: system, user
+- Needs restart: no
+- Needs confirmation: no
+
 ## `web.searxng_url`
 
 A SearXNG server to search the web with. It gets everyone's searches, and may be on this machine or its network. Its settings.yml must list json under search.formats. If empty, DuckDuckGo is used, which often refuses.

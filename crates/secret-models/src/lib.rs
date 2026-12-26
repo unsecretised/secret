@@ -9,7 +9,10 @@ mod think;
 mod tool_text;
 
 pub use address::{PublicOnly, is_allowed_literal};
-pub use client::{ChatMessage, ChatStream, Delta, ModelError, ToolCall, ToolSpec, Usage};
+pub use client::{
+    ChatMessage, ChatStream, Delta, ModelError, SPEECH_RATE, SpeechStream, ToolCall, ToolSpec,
+    Usage, Voice,
+};
 pub use service::{
     CAPABILITIES, EndpointChanges, ModelService, ModelServiceError, NewEndpoint, Role, Target,
     TestReport, open_vault, vault_in_use,
